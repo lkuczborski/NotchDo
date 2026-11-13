@@ -7,6 +7,9 @@ struct ComposerView: View {
 
     @State private var title = ""
     @State private var isSaving = false
+    @State private var updateDraftID = UUID()
+    @State private var isVisible = false
+    @Environment(\.updateSafety) private var updateSafety
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -18,7 +21,7 @@ struct ComposerView: View {
                         .allowsHitTesting(false)
                 }
 
-                TextField("", text: $title)
+                TextField("", text: titleBinding)
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white.opacity(0.84))
                     .focused($isFocused)
@@ -63,7 +66,13 @@ struct ComposerView: View {
             TapGesture().onEnded(onInteraction)
         )
         .onAppear {
+            isVisible = true
+            protectDraft()
             updateFocus()
+        }
+        .onDisappear {
+            isVisible = false
+            updateSafety?.setPending(false, for: updateDraftID, reason: "New reminder")
         }
         .onChange(of: isActive) { _, _ in
             updateFocus()
@@ -81,18 +90,35 @@ struct ComposerView: View {
 
     private func submit() {
         guard canSubmit else { return }
+        let operation = updateSafety?.beginOperation(reason: "Saving a reminder")
         let submittedTitle = title
         title = ""
         isSaving = true
+        protectDraft()
 
         Task {
+            defer { if let operation { updateSafety?.endOperation(operation) } }
             let didSave = await store.addReminder(title: submittedTitle)
             if !didSave {
                 title = submittedTitle
             }
             isSaving = false
+            protectDraft()
             isFocused = true
         }
+    }
+
+    private var titleBinding: Binding<String> {
+        Binding(get: { title }, set: {
+            title = $0
+            protectDraft()
+        })
+    }
+
+    private func protectDraft() {
+        updateSafety?.setPending(
+            isVisible && !title.isEmpty, for: updateDraftID, reason: "New reminder"
+        )
     }
 
     private func updateFocus() {

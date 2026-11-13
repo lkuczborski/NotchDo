@@ -6,6 +6,8 @@ struct NotchRootView: View {
     @ObservedObject var interaction: NotchInteractionModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.updateSafety) private var updateSafety
+    @State private var newListDraftID = UUID()
     @State private var rowCollapseRequest = 0
     @State private var expandedCountFrame: CGRect = .zero
     @State private var search = ReminderSearchState()
@@ -44,20 +46,27 @@ struct NotchRootView: View {
             )
         }
         .alert("New List", isPresented: $isCreateListPresented) {
-            TextField("List name", text: $newListTitle)
+            TextField("List name", text: newListTitleBinding)
             Button("Cancel", role: .cancel) {
                 newListTitle = ""
+                protectNewListDraft()
             }
             Button("Create") {
+                let operation = updateSafety?.beginOperation(reason: "Creating a reminder list")
                 let title = newListTitle
                 newListTitle = ""
-                Task { await store.createCalendar(title: title) }
+                protectNewListDraft()
+                Task {
+                    defer { if let operation { updateSafety?.endOperation(operation) } }
+                    await store.createCalendar(title: title)
+                }
             }
             .disabled(newListTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("This list will appear in Apple Reminders.")
         }
         .onChange(of: isCreateListPresented) { _, _ in
+            protectNewListDraft()
             reportTransientInteraction()
         }
         .animation(surfaceAnimation, value: isExpanded)
@@ -300,6 +309,21 @@ struct NotchRootView: View {
 
     private func collapseReminderRows() {
         rowCollapseRequest &+= 1
+    }
+
+    private var newListTitleBinding: Binding<String> {
+        Binding(get: { newListTitle }, set: {
+            newListTitle = $0
+            protectNewListDraft()
+        })
+    }
+
+    private func protectNewListDraft() {
+        updateSafety?.setPending(
+            isCreateListPresented && !newListTitle.isEmpty,
+            for: newListDraftID,
+            reason: "New reminder list"
+        )
     }
 
     private var filteredReminderCount: Int {

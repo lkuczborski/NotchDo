@@ -26,5 +26,11 @@
     <string>NSApplication</string>
     <key>NSRemindersFullAccessUsageDescription</key>
     <string>NotchDo uses Apple Reminders to show, create, and update your tasks without keeping a separate database.</string>
+    <key>SUEnableInstallerLauncherService</key>
+    <true/>
+    <key>SUEnableDownloaderService</key>
+    <true/>
+    <key>SUEnableSystemProfiling</key>
+    <false/>
 </dict>
 </plist>
