@@ -29,7 +29,6 @@ final class RemindersStore: NSObject {
     private var reloadGeneration = 0
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
-    private var spawnedOccurrencesForUndo: [EKReminder] = []
 
     override init() {
         #if NOTCHDO_DEMO
@@ -255,9 +254,6 @@ final class RemindersStore: NSObject {
         let previousReminders = reminders
         let selectedScope = selectedSmartScope
         let completionCalendarIdentifier = selectedCalendarIdentifier
-        let knownIdentifiers = completed && !(reminder.recurrenceRules ?? []).isEmpty
-            ? await reminderIdentifiers(in: reminder.calendar)
-            : Set(reminders.map(\.calendarItemIdentifier))
         reminder.isCompleted = completed
         reminders.removeAll {
             $0.calendarItemIdentifier == reminder.calendarItemIdentifier
@@ -273,16 +269,11 @@ final class RemindersStore: NSObject {
                 completionGeneration = nil
             }
             await reload()
-            if completed {
-                spawnedOccurrencesForUndo = await spawnedOccurrences(
-                    afterCompleting: reminder,
-                    previouslyKnownIdentifiers: knownIdentifiers
-                )
-            }
             if let completionGeneration,
                completionUndoGeneration == completionGeneration,
                self.selectedSmartScope == selectedScope,
-               self.selectedCalendarIdentifier == completionCalendarIdentifier {
+               self.selectedCalendarIdentifier == completionCalendarIdentifier,
+               (reminder.recurrenceRules ?? []).isEmpty {
                 presentCompletionUndo(for: reminder)
             }
             return true
@@ -297,11 +288,8 @@ final class RemindersStore: NSObject {
     @discardableResult
     func undoRecentCompletion() async -> Bool {
         guard let reminder = recentlyCompletedReminder else { return false }
-        let spawnedOccurrences = spawnedOccurrencesForUndo
         dismissCompletionUndo()
-        let restored = await setCompleted(reminder, completed: false)
-        guard restored else { return false }
-        return await removeSpawnedOccurrences(spawnedOccurrences)
+        return await setCompleted(reminder, completed: false)
     }
 
     func dismissCompletionUndo() {
@@ -309,7 +297,6 @@ final class RemindersStore: NSObject {
         completionUndoExpiryTask?.cancel()
         completionUndoExpiryTask = nil
         recentlyCompletedReminder = nil
-        spawnedOccurrencesForUndo = []
     }
 
     @discardableResult
@@ -553,48 +540,6 @@ final class RemindersStore: NSObject {
             guard authorization == .fullAccess else { return }
             dateContextRevision &+= 1
             await reload()
-        }
-    }
-
-    private func reminderIdentifiers(in calendar: EKCalendar?) async -> Set<String> {
-        let fetched = await fetchReminders(in: calendar.map { [$0] })
-        return Set(fetched.map(\.calendarItemIdentifier))
-    }
-
-    private func spawnedOccurrences(
-        afterCompleting reminder: EKReminder,
-        previouslyKnownIdentifiers: Set<String>
-    ) async -> [EKReminder] {
-        guard !(reminder.recurrenceRules ?? []).isEmpty else { return [] }
-        let fetched = await fetchReminders(in: reminder.calendar.map { [$0] })
-        return fetched.filter { candidate in
-            !previouslyKnownIdentifiers.contains(candidate.calendarItemIdentifier)
-                && ReminderRecurrenceSpawning.isSpawnedOccurrence(candidate, of: reminder)
-        }
-    }
-
-    private func fetchReminders(in calendars: [EKCalendar]?) async -> [EKReminder] {
-        let predicate = eventStore.predicateForReminders(in: calendars)
-        return await withCheckedContinuation { continuation in
-            _ = eventStore.fetchReminders(matching: predicate) { reminders in
-                continuation.resume(returning: reminders ?? [])
-            }
-        }
-    }
-
-    private func removeSpawnedOccurrences(_ occurrences: [EKReminder]) async -> Bool {
-        guard !occurrences.isEmpty else { return true }
-        do {
-            for occurrence in occurrences {
-                try eventStore.remove(occurrence, commit: true)
-            }
-            await reload()
-            return true
-        } catch {
-            syncState = .failed(
-                "Couldn’t undo the repeating reminder. \(error.localizedDescription)"
-            )
-            return false
         }
     }
 

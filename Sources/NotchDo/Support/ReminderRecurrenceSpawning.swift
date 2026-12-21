@@ -36,14 +36,6 @@ enum ReminderRecurrenceSpawning {
         }
     }
 
-    static func isSpawnedOccurrence(_ candidate: EKReminder, of reminder: EKReminder) -> Bool {
-        candidate !== reminder
-            && !candidate.isCompleted
-            && candidate.calendar?.calendarIdentifier == reminder.calendar?.calendarIdentifier
-            && candidate.title == reminder.title
-            && !(candidate.recurrenceRules ?? []).isEmpty
-    }
-
     private static func nextDueDateComponents(
         from components: DateComponents?,
         rule: EKRecurrenceRule?,
