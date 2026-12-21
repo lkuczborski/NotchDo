@@ -56,4 +56,25 @@ struct ReminderDueAlarmTests {
         #expect(alarm.relativeOffset == -3600)
         #expect(alarm.absoluteDate == nil)
     }
+
+    @Test("Rescheduling moves the due alarm and keeps custom alarms")
+    func movesDueAlarmBesideCustomAlarm() {
+        let events = FakeReminderEventStore()
+        let reminder = events.makeReminder(
+            title: "Call",
+            calendar: events.makeCalendar(title: "Inbox"),
+            dueDateComponents: dueComponents(2026, 8, 3, hour: 9, minute: 30)
+        )
+        ReminderDueAlarm.sync(on: reminder, previousDueDate: nil)
+        reminder.addAlarm(EKAlarm(relativeOffset: -3600))
+        let previousDueDate = reminder.notchDueDate
+        reminder.dueDateComponents = dueComponents(2026, 8, 4, hour: 11)
+
+        ReminderDueAlarm.sync(on: reminder, previousDueDate: previousDueDate)
+
+        let alarms = reminder.alarms ?? []
+        #expect(alarms.count == 2)
+        #expect(alarms.compactMap(\.absoluteDate) == [fixedDate(2026, 8, 4, hour: 11)])
+        #expect(alarms.contains { $0.relativeOffset == -3600 })
+    }
 }
