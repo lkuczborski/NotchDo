@@ -15,15 +15,10 @@ enum ReminderDueAlarm {
             !managedAlarms.contains { $0 === alarm }
         }
 
-        if !customAlarms.isEmpty {
-            if dueDate == nil {
-                managedAlarms.forEach(reminder.removeAlarm)
-            }
-            return
-        }
-
         managedAlarms.forEach(reminder.removeAlarm)
-        if let dueDate {
+        // Move an existing due alarm with its date, but don't add one to a
+        // reminder that relies only on its own location or early alarms.
+        if let dueDate, customAlarms.isEmpty || !managedAlarms.isEmpty {
             reminder.addAlarm(EKAlarm(absoluteDate: dueDate))
         }
     }
