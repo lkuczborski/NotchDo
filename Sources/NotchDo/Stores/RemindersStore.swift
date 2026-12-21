@@ -32,9 +32,6 @@ final class RemindersStore: NSObject {
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
     private var eventStoreChangeTask: Task<Void, Never>?
-    private var lastReloadFinishedAt: Date?
-    private var lastReloadWasLocalMutation = false
-    private var lastEventStoreNotificationAt: Date?
 
     override init() {
         #if NOTCHDO_DEMO
@@ -152,7 +149,6 @@ final class RemindersStore: NSObject {
         reloadGeneration &+= 1
         let generation = reloadGeneration
 
-        lastReloadWasLocalMutation = false
         guard authorization == .fullAccess else { return }
         guard selectedSmartScope != nil || selectedCalendar != nil else {
             reminders = []
@@ -199,7 +195,6 @@ final class RemindersStore: NSObject {
         }
         reminders = incompleteReminders
         lastSyncedAt = now()
-        lastReloadFinishedAt = now()
         syncState = .synced
     }
 
@@ -260,7 +255,7 @@ final class RemindersStore: NSObject {
         do {
             try eventStore.save(reminder, commit: true)
             let identifier = reminder.calendarItemIdentifier
-            await reloadAfterLocalMutation()
+            await reload()
             lastAddedReminderIdentifier = identifier
             return true
         } catch {
@@ -290,7 +285,7 @@ final class RemindersStore: NSObject {
             } else {
                 completionGeneration = nil
             }
-            await reloadAfterLocalMutation()
+            await reload()
             if let completionGeneration,
                completionUndoGeneration == completionGeneration,
                self.selectedSmartScope == selectedScope,
@@ -331,7 +326,7 @@ final class RemindersStore: NSObject {
             loadCalendars()
             selectedSmartScope = nil
             setSelectedCalendarIdentifier(calendar.calendarIdentifier)
-            await reloadAfterLocalMutation()
+            await reload()
             return true
         } catch {
             syncState = .failed("Couldn’t create the list. \(error.localizedDescription)")
@@ -348,7 +343,7 @@ final class RemindersStore: NSObject {
 
         do {
             try eventStore.save(reminder, commit: true)
-            await reloadAfterLocalMutation()
+            await reload()
         } catch {
             reminder.title = previousTitle
             syncState = .failed("Couldn’t rename the reminder. \(error.localizedDescription)")
@@ -410,11 +405,9 @@ final class RemindersStore: NSObject {
         do {
             try eventStore.save(reminder, commit: true)
             if selectedSmartScope != nil {
-                await reloadAfterLocalMutation()
+                await reload()
             } else {
                 lastSyncedAt = now()
-                lastReloadWasLocalMutation = true
-                lastReloadFinishedAt = now()
                 syncState = .synced
             }
             return .saved(rejecting: rejectedFields)
@@ -444,7 +437,7 @@ final class RemindersStore: NSObject {
         guard canModify(reminder) else { return }
         do {
             try eventStore.remove(reminder, commit: true)
-            await reloadAfterLocalMutation()
+            await reload()
         } catch {
             syncState = .failed("Couldn’t delete the reminder. \(error.localizedDescription)")
         }
@@ -555,7 +548,6 @@ final class RemindersStore: NSObject {
 
     @objc
     private func eventStoreDidChange() {
-        lastEventStoreNotificationAt = now()
         eventStoreChangeTask?.cancel()
         eventStoreChangeTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -564,37 +556,11 @@ final class RemindersStore: NSObject {
             }
             guard !Task.isCancelled else { return }
             guard self.authorization == .fullAccess else { return }
-            if self.shouldSkipReloadForLocalMutation() {
-                self.lastReloadWasLocalMutation = false
-                return
-            }
+            // Coalesce bursts, but always reconcile. A local-save echo cannot be
+            // distinguished from an external change that arrived in the same window.
             self.loadCalendars()
             await self.reload()
-            self.lastReloadWasLocalMutation = false
         }
-    }
-
-    private func shouldSkipReloadForLocalMutation() -> Bool {
-        guard lastReloadWasLocalMutation,
-              let lastReloadFinishedAt,
-              let lastEventStoreNotificationAt else { return false }
-        let debounceSeconds = durationSeconds(eventStoreChangeDebounce)
-        guard debounceSeconds > 0 else { return false }
-        let notificationDelay = lastEventStoreNotificationAt.timeIntervalSince(lastReloadFinishedAt)
-        return notificationDelay <= debounceSeconds
-            && now().timeIntervalSince(lastReloadFinishedAt) <= debounceSeconds * 2
-    }
-
-    private func durationSeconds(_ duration: Duration) -> TimeInterval {
-        let components = duration.components
-        return TimeInterval(components.seconds)
-            + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
-    }
-
-    private func reloadAfterLocalMutation() async {
-        await reload()
-        lastReloadWasLocalMutation = true
-        lastReloadFinishedAt = now()
     }
 
     @objc

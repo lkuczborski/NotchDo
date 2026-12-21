@@ -120,31 +120,44 @@ struct RemindersStorePerformanceTests {
         #expect(events.fetchCount == fetchesAfterStart + 1)
     }
 
-    @Test("A local save does not reload again when EventKit echoes the change")
-    func localSaveSkipsEchoReload() async {
+    @Test("An external EventKit change near a local save is applied by the trailing reload")
+    func nearbyExternalChangeIsNotDropped() async throws {
         let events = FakeReminderEventStore()
         let inbox = events.makeCalendar(title: "Inbox")
         events.calendarsStub = [inbox]
+        let sleeper = TestDelaySleeper()
+        defer { sleeper.resumeAll() }
         let store = RemindersStore(
             eventStore: events,
             eventStoreChangeDebounce: .milliseconds(150),
-            eventStoreChangeSleep: { _ in }
+            eventStoreChangeSleep: sleeper.sleep
         )
         await store.start()
 
         #expect(await store.addReminder(title: "Local"))
+        let local = try #require(store.reminders.last)
         let fetchesAfterSave = events.fetchCount
         #expect(fetchesAfterSave == 2)
 
+        let external = events.makeReminder(title: "From iCloud", calendar: inbox)
+        events.fetchedReminders = [local, external]
         NotificationCenter.default.post(
             name: .EKEventStoreChanged,
             object: events.notificationObject
         )
-        for _ in 0..<20 {
+        for _ in 0..<20 where sleeper.pendingCount == 0 {
+            await Task.yield()
+        }
+        #expect(sleeper.pendingCount == 1)
+        #expect(events.fetchCount == fetchesAfterSave)
+        #expect(store.reminders.map(\.title) == ["Local"])
+
+        sleeper.resumeNext()
+        for _ in 0..<20 where store.reminders.map(\.title) != ["Local", "From iCloud"] {
             await Task.yield()
         }
 
-        #expect(events.fetchCount == fetchesAfterSave)
-        #expect(store.reminders.map(\.title) == ["Local"])
+        #expect(events.fetchCount == fetchesAfterSave + 1)
+        #expect(store.reminders.map(\.title) == ["Local", "From iCloud"])
     }
 }
