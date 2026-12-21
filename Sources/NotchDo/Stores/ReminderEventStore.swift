@@ -10,6 +10,11 @@ protocol ReminderEventStore: AnyObject {
     func allowsContentModifications(in calendar: EKCalendar) -> Bool
     func defaultCalendarForNewReminders() -> EKCalendar?
     func predicateForReminders(in calendars: [EKCalendar]?) -> NSPredicate
+    func predicateForIncompleteReminders(
+        withDueDateStarting startDate: Date?,
+        ending endDate: Date?,
+        calendars: [EKCalendar]?
+    ) -> NSPredicate
     func fetchReminders(
         matching predicate: NSPredicate,
         completion: @escaping ([EKReminder]?) -> Void

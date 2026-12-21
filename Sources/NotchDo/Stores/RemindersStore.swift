@@ -26,9 +26,15 @@ final class RemindersStore: NSObject {
     private let calendarDayNotificationCenter: NotificationCenter
     private let completionUndoDuration: Duration
     private let completionUndoSleep: @MainActor (Duration) async -> Void
+    private let eventStoreChangeDebounce: Duration
+    private let eventStoreChangeSleep: @MainActor (Duration) async -> Void
     private var reloadGeneration = 0
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
+    private var eventStoreChangeTask: Task<Void, Never>?
+    private var lastReloadFinishedAt: Date?
+    private var lastReloadWasLocalMutation = false
+    private var lastEventStoreNotificationAt: Date?
 
     override init() {
         #if NOTCHDO_DEMO
@@ -45,6 +51,10 @@ final class RemindersStore: NSObject {
         completionUndoSleep = { duration in
             try? await Task.sleep(for: duration)
         }
+        eventStoreChangeDebounce = .milliseconds(150)
+        eventStoreChangeSleep = { duration in
+            try? await Task.sleep(for: duration)
+        }
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -59,6 +69,10 @@ final class RemindersStore: NSObject {
         completionUndoDuration: Duration = .seconds(5),
         completionUndoSleep: @escaping @MainActor (Duration) async -> Void = { duration in
             try? await Task.sleep(for: duration)
+        },
+        eventStoreChangeDebounce: Duration = .zero,
+        eventStoreChangeSleep: @escaping @MainActor (Duration) async -> Void = { duration in
+            try? await Task.sleep(for: duration)
         }
     ) {
         self.eventStore = eventStore
@@ -68,6 +82,8 @@ final class RemindersStore: NSObject {
         self.calendarDayNotificationCenter = calendarDayNotificationCenter
         self.completionUndoDuration = completionUndoDuration
         self.completionUndoSleep = completionUndoSleep
+        self.eventStoreChangeDebounce = eventStoreChangeDebounce
+        self.eventStoreChangeSleep = eventStoreChangeSleep
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -136,6 +152,7 @@ final class RemindersStore: NSObject {
         reloadGeneration &+= 1
         let generation = reloadGeneration
 
+        lastReloadWasLocalMutation = false
         guard authorization == .fullAccess else { return }
         guard selectedSmartScope != nil || selectedCalendar != nil else {
             reminders = []
@@ -154,7 +171,11 @@ final class RemindersStore: NSObject {
             ? selectedCalendar.map { [$0] } ?? []
             : calendars
         syncState = .syncing
-        let predicate = eventStore.predicateForReminders(in: requestedCalendars)
+        let predicate = eventStore.predicateForIncompleteReminders(
+            withDueDateStarting: nil,
+            ending: nil,
+            calendars: requestedCalendars
+        )
         let fetched: [EKReminder] = await withCheckedContinuation { continuation in
             _ = eventStore.fetchReminders(matching: predicate) { reminders in
                 continuation.resume(returning: reminders ?? [])
@@ -178,6 +199,7 @@ final class RemindersStore: NSObject {
         }
         reminders = incompleteReminders
         lastSyncedAt = now()
+        lastReloadFinishedAt = now()
         syncState = .synced
     }
 
@@ -238,7 +260,7 @@ final class RemindersStore: NSObject {
         do {
             try eventStore.save(reminder, commit: true)
             let identifier = reminder.calendarItemIdentifier
-            await reload()
+            await reloadAfterLocalMutation()
             lastAddedReminderIdentifier = identifier
             return true
         } catch {
@@ -268,7 +290,7 @@ final class RemindersStore: NSObject {
             } else {
                 completionGeneration = nil
             }
-            await reload()
+            await reloadAfterLocalMutation()
             if let completionGeneration,
                completionUndoGeneration == completionGeneration,
                self.selectedSmartScope == selectedScope,
@@ -309,7 +331,7 @@ final class RemindersStore: NSObject {
             loadCalendars()
             selectedSmartScope = nil
             setSelectedCalendarIdentifier(calendar.calendarIdentifier)
-            await reload()
+            await reloadAfterLocalMutation()
             return true
         } catch {
             syncState = .failed("Couldn’t create the list. \(error.localizedDescription)")
@@ -326,7 +348,7 @@ final class RemindersStore: NSObject {
 
         do {
             try eventStore.save(reminder, commit: true)
-            await reload()
+            await reloadAfterLocalMutation()
         } catch {
             reminder.title = previousTitle
             syncState = .failed("Couldn’t rename the reminder. \(error.localizedDescription)")
@@ -388,9 +410,11 @@ final class RemindersStore: NSObject {
         do {
             try eventStore.save(reminder, commit: true)
             if selectedSmartScope != nil {
-                await reload()
+                await reloadAfterLocalMutation()
             } else {
                 lastSyncedAt = now()
+                lastReloadWasLocalMutation = true
+                lastReloadFinishedAt = now()
                 syncState = .synced
             }
             return .saved(rejecting: rejectedFields)
@@ -420,7 +444,7 @@ final class RemindersStore: NSObject {
         guard canModify(reminder) else { return }
         do {
             try eventStore.remove(reminder, commit: true)
-            await reload()
+            await reloadAfterLocalMutation()
         } catch {
             syncState = .failed("Couldn’t delete the reminder. \(error.localizedDescription)")
         }
@@ -428,6 +452,10 @@ final class RemindersStore: NSObject {
 
     private func resolveAuthorization(requestIfNeeded: Bool) async {
         let status = eventStore.authorizationStatus()
+
+        if authorization == .fullAccess, status == .fullAccess || status == .authorized {
+            return
+        }
 
         switch status {
         case .fullAccess, .authorized:
@@ -527,11 +555,46 @@ final class RemindersStore: NSObject {
 
     @objc
     private func eventStoreDidChange() {
-        Task {
-            guard authorization == .fullAccess else { return }
-            loadCalendars()
-            await reload()
+        lastEventStoreNotificationAt = now()
+        eventStoreChangeTask?.cancel()
+        eventStoreChangeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.eventStoreChangeDebounce > .zero {
+                await self.eventStoreChangeSleep(self.eventStoreChangeDebounce)
+            }
+            guard !Task.isCancelled else { return }
+            guard self.authorization == .fullAccess else { return }
+            if self.shouldSkipReloadForLocalMutation() {
+                self.lastReloadWasLocalMutation = false
+                return
+            }
+            self.loadCalendars()
+            await self.reload()
+            self.lastReloadWasLocalMutation = false
         }
+    }
+
+    private func shouldSkipReloadForLocalMutation() -> Bool {
+        guard lastReloadWasLocalMutation,
+              let lastReloadFinishedAt,
+              let lastEventStoreNotificationAt else { return false }
+        let debounceSeconds = durationSeconds(eventStoreChangeDebounce)
+        guard debounceSeconds > 0 else { return false }
+        let notificationDelay = lastEventStoreNotificationAt.timeIntervalSince(lastReloadFinishedAt)
+        return notificationDelay <= debounceSeconds
+            && now().timeIntervalSince(lastReloadFinishedAt) <= debounceSeconds * 2
+    }
+
+    private func durationSeconds(_ duration: Duration) -> TimeInterval {
+        let components = duration.components
+        return TimeInterval(components.seconds)
+            + TimeInterval(components.attoseconds) / 1_000_000_000_000_000_000
+    }
+
+    private func reloadAfterLocalMutation() async {
+        await reload()
+        lastReloadWasLocalMutation = true
+        lastReloadFinishedAt = now()
     }
 
     @objc

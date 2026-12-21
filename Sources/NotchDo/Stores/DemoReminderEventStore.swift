@@ -71,6 +71,24 @@ final class DemoReminderEventStore: ReminderEventStore {
             return identifiers.contains(reminder.calendar.calendarIdentifier)
         }
     }
+    func predicateForIncompleteReminders(
+        withDueDateStarting startDate: Date?,
+        ending endDate: Date?,
+        calendars: [EKCalendar]?
+    ) -> NSPredicate {
+        let identifiers = Set((calendars ?? lists).map(\.calendarIdentifier))
+        return NSPredicate { object, _ in
+            guard let reminder = object as? EKReminder, !reminder.isCompleted else { return false }
+            guard identifiers.contains(reminder.calendar.calendarIdentifier) else { return false }
+            guard startDate != nil || endDate != nil else { return true }
+            guard let dueDate = reminder.dueDateComponents.flatMap({ components in
+                (components.calendar ?? Calendar.current).date(from: components)
+            }) else { return false }
+            if let startDate, dueDate < startDate { return false }
+            if let endDate, dueDate > endDate { return false }
+            return true
+        }
+    }
     func fetchReminders(matching predicate: NSPredicate, completion: @escaping ([EKReminder]?) -> Void) -> Any {
         completion(items.filter { predicate.evaluate(with: $0) })
         return NSObject()
