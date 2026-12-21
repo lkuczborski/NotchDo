@@ -238,6 +238,7 @@ struct ReminderRow: View {
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
                     .padding(.leading, 5.5)
                     .padding(.trailing, 4)
                     .padding(.top, 8)

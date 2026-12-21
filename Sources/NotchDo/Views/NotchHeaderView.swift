@@ -208,6 +208,9 @@ struct NotchHeaderView: View {
                         }
                     }
                 }
+                .transientVerticalScrollIndicator(
+                    hint: ScrollIndicatorHint(isVisible: true, contentID: nil)
+                )
                 .frame(maxHeight: 190)
             }
 

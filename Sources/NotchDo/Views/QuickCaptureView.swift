@@ -151,7 +151,9 @@ struct QuickCaptureView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Due date").font(.headline)
                     FocuslessGraphicalDatePicker(selection: $session.dueDate)
-                        .frame(width: 220, height: 180)
+                        // AppKit draws this calendar at one fixed size, so let
+                        // the popover fit it instead of padding it out.
+                        .fixedSize()
                         .onChange(of: session.dueDate) { _, _ in session.includesDueDate = true }
                     HStack {
                         Button("Clear date") {
