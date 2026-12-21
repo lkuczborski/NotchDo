@@ -17,16 +17,19 @@ final class RemindersStore: NSObject {
     private(set) var lastSyncedAt: Date?
     private(set) var lastAddedReminderIdentifier: String?
     private(set) var recentlyCompletedReminder: EKReminder?
+    private(set) var dateContextRevision = 0
 
     private let eventStore: any ReminderEventStore
     private let now: () -> Date
     private let calendar: Calendar
     private let userDefaults: UserDefaults?
+    private let calendarDayNotificationCenter: NotificationCenter
     private let completionUndoDuration: Duration
     private let completionUndoSleep: @MainActor (Duration) async -> Void
     private var reloadGeneration = 0
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
+    private var spawnedOccurrencesForUndo: [EKReminder] = []
 
     override init() {
         #if NOTCHDO_DEMO
@@ -38,12 +41,14 @@ final class RemindersStore: NSObject {
         now = Date.init
         calendar = .autoupdatingCurrent
         userDefaults = .standard
+        calendarDayNotificationCenter = .default
         completionUndoDuration = .seconds(5)
         completionUndoSleep = { duration in
             try? await Task.sleep(for: duration)
         }
         super.init()
         observeEventStoreChanges()
+        observeCalendarDayChanges()
     }
 
     init(
@@ -51,6 +56,7 @@ final class RemindersStore: NSObject {
         now: @escaping () -> Date = Date.init,
         calendar: Calendar = .autoupdatingCurrent,
         userDefaults: UserDefaults? = nil,
+        calendarDayNotificationCenter: NotificationCenter = .default,
         completionUndoDuration: Duration = .seconds(5),
         completionUndoSleep: @escaping @MainActor (Duration) async -> Void = { duration in
             try? await Task.sleep(for: duration)
@@ -60,10 +66,12 @@ final class RemindersStore: NSObject {
         self.now = now
         self.calendar = calendar
         self.userDefaults = userDefaults
+        self.calendarDayNotificationCenter = calendarDayNotificationCenter
         self.completionUndoDuration = completionUndoDuration
         self.completionUndoSleep = completionUndoSleep
         super.init()
         observeEventStoreChanges()
+        observeCalendarDayChanges()
     }
 
     private func observeEventStoreChanges() {
@@ -74,6 +82,19 @@ final class RemindersStore: NSObject {
             object: eventStore.notificationObject
         )
     }
+
+    private func observeCalendarDayChanges() {
+        calendarDayNotificationCenter.addObserver(
+            self,
+            selector: #selector(calendarDayDidChange),
+            name: .NSCalendarDayChanged,
+            object: nil
+        )
+    }
+
+    var referenceDate: Date { now() }
+
+    var referenceCalendar: Calendar { calendar }
 
     var selectedCalendar: EKCalendar? {
         calendars.first { $0.calendarIdentifier == selectedCalendarIdentifier }
@@ -208,6 +229,7 @@ final class RemindersStore: NSObject {
         reminder.dueDateComponents = draft.dueMode == .none
             ? nil
             : Self.dueDateComponents(for: draft)
+        ReminderDueAlarm.sync(on: reminder, previousDueDate: nil, calendar: self.calendar)
         reminder.priority = draft.priority.rawValue
         if draft.recurrence != .custom {
             reminder.recurrenceRules = draft.recurrence.recurrenceRule.map { [$0] }
@@ -233,6 +255,9 @@ final class RemindersStore: NSObject {
         let previousReminders = reminders
         let selectedScope = selectedSmartScope
         let completionCalendarIdentifier = selectedCalendarIdentifier
+        let knownIdentifiers = completed && !(reminder.recurrenceRules ?? []).isEmpty
+            ? await reminderIdentifiers(in: reminder.calendar)
+            : Set(reminders.map(\.calendarItemIdentifier))
         reminder.isCompleted = completed
         reminders.removeAll {
             $0.calendarItemIdentifier == reminder.calendarItemIdentifier
@@ -248,6 +273,12 @@ final class RemindersStore: NSObject {
                 completionGeneration = nil
             }
             await reload()
+            if completed {
+                spawnedOccurrencesForUndo = await spawnedOccurrences(
+                    afterCompleting: reminder,
+                    previouslyKnownIdentifiers: knownIdentifiers
+                )
+            }
             if let completionGeneration,
                completionUndoGeneration == completionGeneration,
                self.selectedSmartScope == selectedScope,
@@ -266,8 +297,11 @@ final class RemindersStore: NSObject {
     @discardableResult
     func undoRecentCompletion() async -> Bool {
         guard let reminder = recentlyCompletedReminder else { return false }
+        let spawnedOccurrences = spawnedOccurrencesForUndo
         dismissCompletionUndo()
-        return await setCompleted(reminder, completed: false)
+        let restored = await setCompleted(reminder, completed: false)
+        guard restored else { return false }
+        return await removeSpawnedOccurrences(spawnedOccurrences)
     }
 
     func dismissCompletionUndo() {
@@ -275,6 +309,7 @@ final class RemindersStore: NSObject {
         completionUndoExpiryTask?.cancel()
         completionUndoExpiryTask = nil
         recentlyCompletedReminder = nil
+        spawnedOccurrencesForUndo = []
     }
 
     @discardableResult
@@ -332,6 +367,8 @@ final class RemindersStore: NSObject {
         let previousTitle = reminder.title
         let previousNotes = reminder.notes
         let previousDueDate = reminder.dueDateComponents
+        let previousDueInstant = reminder.notchDueDate
+        let previousAlarms = reminder.alarms
         let previousPriority = reminder.priority
         let previousRecurrenceRules = reminder.recurrenceRules
 
@@ -347,6 +384,11 @@ final class RemindersStore: NSObject {
             reminder.dueDateComponents = draft.hasDueDate || draft.hasDueTime
                 ? Self.dueDateComponents(for: draft)
                 : nil
+            ReminderDueAlarm.sync(
+                on: reminder,
+                previousDueDate: previousDueInstant,
+                calendar: calendar
+            )
         }
         if fields.contains(.priority) {
             reminder.priority = draft.priority.rawValue
@@ -369,6 +411,7 @@ final class RemindersStore: NSObject {
             reminder.title = previousTitle
             reminder.notes = previousNotes
             reminder.dueDateComponents = previousDueDate
+            reminder.alarms = previousAlarms
             reminder.priority = previousPriority
             reminder.recurrenceRules = previousRecurrenceRules
             syncState = .failed("Couldn’t save the reminder. \(error.localizedDescription)")
@@ -501,6 +544,57 @@ final class RemindersStore: NSObject {
             guard authorization == .fullAccess else { return }
             loadCalendars()
             await reload()
+        }
+    }
+
+    @objc
+    private func calendarDayDidChange() {
+        Task { @MainActor in
+            guard authorization == .fullAccess else { return }
+            dateContextRevision &+= 1
+            await reload()
+        }
+    }
+
+    private func reminderIdentifiers(in calendar: EKCalendar?) async -> Set<String> {
+        let fetched = await fetchReminders(in: calendar.map { [$0] })
+        return Set(fetched.map(\.calendarItemIdentifier))
+    }
+
+    private func spawnedOccurrences(
+        afterCompleting reminder: EKReminder,
+        previouslyKnownIdentifiers: Set<String>
+    ) async -> [EKReminder] {
+        guard !(reminder.recurrenceRules ?? []).isEmpty else { return [] }
+        let fetched = await fetchReminders(in: reminder.calendar.map { [$0] })
+        return fetched.filter { candidate in
+            !previouslyKnownIdentifiers.contains(candidate.calendarItemIdentifier)
+                && ReminderRecurrenceSpawning.isSpawnedOccurrence(candidate, of: reminder)
+        }
+    }
+
+    private func fetchReminders(in calendars: [EKCalendar]?) async -> [EKReminder] {
+        let predicate = eventStore.predicateForReminders(in: calendars)
+        return await withCheckedContinuation { continuation in
+            _ = eventStore.fetchReminders(matching: predicate) { reminders in
+                continuation.resume(returning: reminders ?? [])
+            }
+        }
+    }
+
+    private func removeSpawnedOccurrences(_ occurrences: [EKReminder]) async -> Bool {
+        guard !occurrences.isEmpty else { return true }
+        do {
+            for occurrence in occurrences {
+                try eventStore.remove(occurrence, commit: true)
+            }
+            await reload()
+            return true
+        } catch {
+            syncState = .failed(
+                "Couldn’t undo the repeating reminder. \(error.localizedDescription)"
+            )
+            return false
         }
     }
 

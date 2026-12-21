@@ -75,4 +75,29 @@ struct ReminderDraft: Equatable {
         hasDueTime = canonical.hasDueTime
         dueDate = canonical.dueDate
     }
+
+    mutating func reconcile(
+        from reminder: EKReminder,
+        dueMode: ReminderDueMode,
+        preserving pendingFields: Set<ReminderEditField>
+    ) {
+        let canonical = ReminderDraft(reminder: reminder, dueMode: dueMode)
+        if !pendingFields.contains(.title) {
+            title = canonical.title
+        }
+        if !pendingFields.contains(.notes) {
+            notes = canonical.notes
+        }
+        if !pendingFields.contains(.dueDate) {
+            hasDueDate = canonical.hasDueDate
+            hasDueTime = canonical.hasDueTime
+            dueDate = canonical.dueDate
+        }
+        if !pendingFields.contains(.priority) {
+            priority = canonical.priority
+        }
+        if !pendingFields.contains(.recurrence) {
+            recurrence = canonical.recurrence
+        }
+    }
 }

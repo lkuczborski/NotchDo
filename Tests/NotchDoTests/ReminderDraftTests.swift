@@ -85,4 +85,45 @@ struct ReminderDraftTests {
         #expect(!draft.hasDueTime)
         #expect(draft.dueMode == .dateOnly)
     }
+
+    @Test("External reminder edits refresh clean fields and keep pending local edits")
+    func reconcileExternalEdits() {
+        let events = FakeReminderEventStore()
+        let reminder = events.makeReminder(
+            title: "Original",
+            calendar: events.makeCalendar(title: "Inbox")
+        )
+        reminder.notes = "Old notes"
+        reminder.priority = 9
+        var draft = ReminderDraft(reminder: reminder)
+        draft.title = "Local title"
+        draft.notes = "Local notes"
+
+        reminder.title = "External title"
+        reminder.notes = "External notes"
+        reminder.priority = 1
+        draft.reconcile(
+            from: reminder,
+            dueMode: .none,
+            preserving: [.title]
+        )
+
+        #expect(draft.title == "Local title")
+        #expect(draft.notes == "External notes")
+        #expect(draft.priority == .high)
+        #expect(
+            ReminderRowSnapshot.displayTitle(
+                reminderTitle: reminder.title,
+                draftTitle: draft.title,
+                titleIsPending: true
+            ) == "Local title"
+        )
+        #expect(
+            ReminderRowSnapshot.displayTitle(
+                reminderTitle: reminder.title,
+                draftTitle: "Stale draft",
+                titleIsPending: false
+            ) == "External title"
+        )
+    }
 }

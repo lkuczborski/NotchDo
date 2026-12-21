@@ -6,6 +6,9 @@ struct ReminderRow: View {
     let reminder: EKReminder
     let calendarColor: Color
     let dueMode: ReminderDueMode
+    let referenceDate: Date
+    let referenceCalendar: Calendar
+    let dateContextRevision: Int
     let isEditable: Bool
     @Binding var isExpanded: Bool
     let onTransientInteraction: (Bool) -> Void
@@ -23,6 +26,9 @@ struct ReminderRow: View {
         reminder: EKReminder,
         calendarColor: Color,
         dueMode: ReminderDueMode,
+        referenceDate: Date,
+        referenceCalendar: Calendar,
+        dateContextRevision: Int,
         isEditable: Bool,
         isExpanded: Binding<Bool>,
         onTransientInteraction: @escaping (Bool) -> Void,
@@ -36,6 +42,9 @@ struct ReminderRow: View {
         self.reminder = reminder
         self.calendarColor = calendarColor
         self.dueMode = dueMode
+        self.referenceDate = referenceDate
+        self.referenceCalendar = referenceCalendar
+        self.dateContextRevision = dateContextRevision
         self.isEditable = isEditable
         _isExpanded = isExpanded
         self.onTransientInteraction = onTransientInteraction
@@ -74,6 +83,13 @@ struct ReminderRow: View {
             guard !rowIsExpanded else { return }
             flushPendingSave()
             titleFocused = false
+        }
+        .onChange(of: reminderSnapshot) { _, _ in
+            draft.reconcile(
+                from: reminder,
+                dueMode: dueMode,
+                preserving: pendingFields
+            )
         }
         .onDisappear(perform: handleDisappear)
     }
@@ -289,7 +305,11 @@ struct ReminderRow: View {
 
     @ViewBuilder
     private var metadata: some View {
-        let due = reminder.notchDueMetadata(mode: dueMode)
+        let due = reminder.notchDueMetadata(
+            mode: dueMode,
+            relativeTo: referenceDate,
+            calendar: referenceCalendar
+        )
         let priority = reminder.notchPrioritySymbol
         let hasNotes = !(reminder.notes ?? "").isEmpty
         let repeats = !(reminder.recurrenceRules ?? []).isEmpty
@@ -546,9 +566,16 @@ struct ReminderRow: View {
         }
     }
 
+    private var reminderSnapshot: ReminderRowSnapshot {
+        ReminderRowSnapshot(reminder: reminder, dueMode: dueMode)
+    }
+
     private var displayTitle: String {
-        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? "Untitled reminder" : title
+        ReminderRowSnapshot.displayTitle(
+            reminderTitle: reminder.title,
+            draftTitle: draft.title,
+            titleIsPending: pendingFields.contains(.title)
+        )
     }
 
     private func advanceKeyView(backward: Bool) {

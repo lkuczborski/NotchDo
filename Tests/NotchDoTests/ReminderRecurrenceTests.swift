@@ -23,7 +23,7 @@ struct ReminderRecurrenceTests {
     }
 
     @Test(
-        "A single supported rule maps by frequency",
+        "A single simple rule maps by frequency",
         arguments: [
             (EKRecurrenceFrequency.daily, ReminderRecurrenceOption.daily),
             (.weekly, .weekly),
@@ -37,10 +37,43 @@ struct ReminderRecurrenceTests {
     ) {
         let rule = EKRecurrenceRule(
             recurrenceWith: frequency,
-            interval: 2,
+            interval: 1,
             end: nil
         )
         #expect(ReminderRecurrenceOption(rules: [rule]) == expected)
+    }
+
+    @Test("Interval, end date, and weekday constraints stay custom")
+    func customRulesArePreserved() {
+        let everyTwoWeeks = EKRecurrenceRule(
+            recurrenceWith: .weekly,
+            interval: 2,
+            end: nil
+        )
+        #expect(ReminderRecurrenceOption(rules: [everyTwoWeeks]) == .custom)
+
+        let untilEnd = EKRecurrenceRule(
+            recurrenceWith: .daily,
+            interval: 1,
+            end: EKRecurrenceEnd(end: fixedDate(2026, 12, 31))
+        )
+        #expect(ReminderRecurrenceOption(rules: [untilEnd]) == .custom)
+
+        let weekdays = EKRecurrenceRule(
+            recurrenceWith: .weekly,
+            interval: 1,
+            daysOfTheWeek: [
+                EKRecurrenceDayOfWeek(.monday),
+                EKRecurrenceDayOfWeek(.wednesday)
+            ],
+            daysOfTheMonth: nil,
+            monthsOfTheYear: nil,
+            weeksOfTheYear: nil,
+            daysOfTheYear: nil,
+            setPositions: nil,
+            end: EKRecurrenceEnd(end: fixedDate(2026, 12, 31))
+        )
+        #expect(ReminderRecurrenceOption(rules: [weekdays]) == .custom)
     }
 
     @Test("Editable options create one-interval EventKit rules")

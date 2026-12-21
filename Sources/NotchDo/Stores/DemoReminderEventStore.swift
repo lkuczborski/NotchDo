@@ -85,6 +85,14 @@ final class DemoReminderEventStore: ReminderEventStore {
     func save(_ reminder: EKReminder, commit: Bool) throws {
         guard allowsContentModifications(in: reminder.calendar) else { throw CocoaError(.fileWriteNoPermission) }
         if !items.contains(where: { $0 === reminder }) { items.append(reminder) }
+        spawnNextOccurrenceIfNeeded(afterSaving: reminder)
+    }
+
+    private func spawnNextOccurrenceIfNeeded(afterSaving reminder: EKReminder) {
+        guard ReminderRecurrenceSpawning.shouldSpawn(afterSaving: reminder, among: items) else { return }
+        let next = makeReminder()
+        ReminderRecurrenceSpawning.copyFields(from: reminder, to: next, calendar: .current)
+        items.append(next)
     }
     func remove(_ reminder: EKReminder, commit: Bool) throws {
         guard allowsContentModifications(in: reminder.calendar) else { throw CocoaError(.fileWriteNoPermission) }

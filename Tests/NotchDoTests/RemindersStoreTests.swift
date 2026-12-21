@@ -120,6 +120,7 @@ struct RemindersStoreTests {
         let components = try #require(reminder.dueDateComponents)
         let savedDate = try #require(components.calendar?.date(from: components))
         #expect(abs(savedDate.timeIntervalSince(dueDate)) < 1)
+        #expect(reminder.alarms?.first?.absoluteDate == reminder.notchDueDate)
     }
 
     @Test("Quick capture refuses read-only lists and preserves input data")
@@ -1105,5 +1106,111 @@ struct RemindersStoreTests {
         await store.delete(reminder)
         #expect(store.reminders.isEmpty)
         #expect(events.removedReminders.last === reminder)
+    }
+
+    @Test("Saving a timed reminder attaches a due-time alarm and clearing time removes it")
+    func timedReminderAlarms() async throws {
+        let events = FakeReminderEventStore()
+        let inbox = events.makeCalendar(title: "Inbox")
+        events.calendarsStub = [inbox]
+        events.defaultCalendarStub = inbox
+        let store = RemindersStore(eventStore: events)
+        await store.start()
+        let dueDate = fixedDate(2026, 8, 25, hour: 9, minute: 30)
+
+        #expect(await store.addReminder(
+            draft: ReminderDraft(title: "Standup", dueDate: dueDate),
+            calendarIdentifier: inbox.calendarIdentifier
+        ))
+        let reminder = try #require(events.savedReminders.last)
+        let alarm = try #require(reminder.alarms?.first)
+        #expect(alarm.absoluteDate == reminder.notchDueDate)
+
+        var draft = ReminderDraft(reminder: reminder)
+        draft.hasDueTime = false
+        await store.update(reminder, with: draft, fields: [.dueDate])
+        #expect(reminder.dueDateComponents?.hour == nil)
+        #expect(reminder.alarms?.isEmpty != false)
+    }
+
+    @Test("Undo after completing a repeating reminder removes the spawned occurrence")
+    func recurringCompletionUndoRemovesSpawnedOccurrence() async throws {
+        let events = FakeReminderEventStore()
+        let inbox = events.makeCalendar(title: "Inbox")
+        events.calendarsStub = [inbox]
+        let reminder = events.makeReminder(
+            title: "Water plants",
+            calendar: inbox,
+            dueDateComponents: dueComponents(2026, 8, 24)
+        )
+        reminder.recurrenceRules = [
+            EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)
+        ]
+        events.fetchedReminders = [reminder]
+        let sleeper = CompletionUndoTestSleeper()
+        defer { sleeper.resumeAll() }
+        let store = RemindersStore(
+            eventStore: events,
+            completionUndoSleep: sleeper.sleep
+        )
+        await store.start()
+
+        #expect(await store.setCompleted(reminder))
+        #expect(reminder.isCompleted)
+        #expect(store.reminders.count == 1)
+        let spawned = try #require(store.reminders.first)
+        #expect(spawned !== reminder)
+        #expect(spawned.title == "Water plants")
+        #expect(!spawned.isCompleted)
+
+        #expect(await store.undoRecentCompletion())
+        #expect(!reminder.isCompleted)
+        #expect(store.reminders.count == 1)
+        #expect(store.reminders.first === reminder)
+        #expect(events.removedReminders.contains { $0 === spawned })
+    }
+
+    @Test("A calendar-day change reloads Today membership and refreshes date context")
+    func calendarDayChangeReloadsSmartScopes() async {
+        let events = FakeReminderEventStore()
+        let inbox = events.makeCalendar(title: "Inbox")
+        let today = events.makeReminder(
+            title: "Due today",
+            calendar: inbox,
+            dueDateComponents: dueComponents(2026, 8, 24)
+        )
+        events.calendarsStub = [inbox]
+        events.defaultCalendarStub = inbox
+        events.fetchedReminders = [today]
+        var current = fixedDate(2026, 8, 24, hour: 18)
+        let dayChanges = NotificationCenter()
+        let store = RemindersStore(
+            eventStore: events,
+            now: { current },
+            calendar: fixedCalendar(),
+            calendarDayNotificationCenter: dayChanges
+        )
+        await store.start()
+        store.selectSmartScope(.today)
+        for _ in 0..<20 where store.selectedSmartScope != .today || store.reminders.isEmpty {
+            await Task.yield()
+        }
+        #expect(store.reminders.first === today)
+        let revision = store.dateContextRevision
+
+        current = fixedDate(2026, 8, 25, hour: 1)
+        dayChanges.post(name: .NSCalendarDayChanged, object: nil)
+        for _ in 0..<20 where store.reminders.contains(where: { $0 === today }) {
+            await Task.yield()
+        }
+
+        #expect(store.reminders.isEmpty)
+        #expect(store.dateContextRevision == revision + 1)
+        #expect(
+            today.notchDueMetadata(
+                relativeTo: store.referenceDate,
+                calendar: store.referenceCalendar
+            )?.isOverdue == true
+        )
     }
 }
