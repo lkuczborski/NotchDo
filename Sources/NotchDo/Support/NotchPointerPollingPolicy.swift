@@ -5,6 +5,9 @@ enum NotchPointerPollingPolicy {
     static let interval: TimeInterval = 1.0 / 60.0
     static let tolerance: TimeInterval = 1.0 / 120.0
     static let topEdgeProximity: CGFloat = 60
+    /// `CGRect.contains` excludes its maximum edge, where the pointer rests when
+    /// pushed against the top of the screen. Matches the notch trigger area.
+    static let topEdgeOvershoot: CGFloat = 2
 
     static func shouldPoll(
         pointer: CGPoint,
@@ -20,7 +23,7 @@ enum NotchPointerPollingPolicy {
             x: screenFrame.minX,
             y: screenFrame.maxY - topEdgeProximity,
             width: screenFrame.width,
-            height: topEdgeProximity
+            height: topEdgeProximity + topEdgeOvershoot
         )
     }
 }
