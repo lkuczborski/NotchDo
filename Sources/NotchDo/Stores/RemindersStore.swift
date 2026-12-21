@@ -28,10 +28,12 @@ final class RemindersStore: NSObject {
     private let completionUndoSleep: @MainActor (Duration) async -> Void
     private let eventStoreChangeDebounce: Duration
     private let eventStoreChangeSleep: @MainActor (Duration) async -> Void
+    private let overdueRefreshSleep: @MainActor (Duration) async -> Void
     private var reloadGeneration = 0
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
     private var eventStoreChangeTask: Task<Void, Never>?
+    private var overdueRefreshTask: Task<Void, Never>?
 
     override init() {
         #if NOTCHDO_DEMO
@@ -52,6 +54,9 @@ final class RemindersStore: NSObject {
         eventStoreChangeSleep = { duration in
             try? await Task.sleep(for: duration)
         }
+        overdueRefreshSleep = { duration in
+            try? await Task.sleep(for: duration)
+        }
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -70,6 +75,9 @@ final class RemindersStore: NSObject {
         eventStoreChangeDebounce: Duration = .zero,
         eventStoreChangeSleep: @escaping @MainActor (Duration) async -> Void = { duration in
             try? await Task.sleep(for: duration)
+        },
+        overdueRefreshSleep: @escaping @MainActor (Duration) async -> Void = { duration in
+            try? await Task.sleep(for: duration)
         }
     ) {
         self.eventStore = eventStore
@@ -81,6 +89,7 @@ final class RemindersStore: NSObject {
         self.completionUndoSleep = completionUndoSleep
         self.eventStoreChangeDebounce = eventStoreChangeDebounce
         self.eventStoreChangeSleep = eventStoreChangeSleep
+        self.overdueRefreshSleep = overdueRefreshSleep
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -194,6 +203,8 @@ final class RemindersStore: NSObject {
             return !reminder.isCompleted
         }
         reminders = incompleteReminders
+        // Smart lists hide reminders that aren't due yet, so watch all of them.
+        scheduleOverdueRefresh(for: fetched)
         lastSyncedAt = now()
         syncState = .synced
     }
@@ -407,6 +418,7 @@ final class RemindersStore: NSObject {
             if selectedSmartScope != nil {
                 await reload()
             } else {
+                scheduleOverdueRefresh(for: reminders)
                 lastSyncedAt = now()
                 syncState = .synced
             }
@@ -485,6 +497,8 @@ final class RemindersStore: NSObject {
 
     private func clearEventKitContent() {
         reloadGeneration &+= 1
+        overdueRefreshTask?.cancel()
+        overdueRefreshTask = nil
         calendars = []
         reminders = []
         selectedSmartScope = nil
@@ -566,9 +580,36 @@ final class RemindersStore: NSObject {
     @objc
     private func calendarDayDidChange() {
         Task { @MainActor in
-            guard authorization == .fullAccess else { return }
-            dateContextRevision &+= 1
-            await reload()
+            await refreshDateContext()
+        }
+    }
+
+    private func refreshDateContext() async {
+        guard authorization == .fullAccess else { return }
+        dateContextRevision &+= 1
+        await reload()
+    }
+
+    /// Refreshes once when the next timed reminder becomes overdue. EventKit
+    /// posts no change for that, and hovering no longer reloads.
+    private func scheduleOverdueRefresh(for candidates: [EKReminder]) {
+        overdueRefreshTask?.cancel()
+        overdueRefreshTask = nil
+
+        let current = now()
+        let membership = ReminderSmartScopeMembership(now: current, calendar: calendar)
+        guard let nextDueDate = candidates
+            .filter({ !$0.isCompleted })
+            .compactMap({ membership.upcomingDueTime(from: $0.dueDateComponents) })
+            .min() else { return }
+
+        // Reminders count as overdue only after their due time has passed.
+        let delay = Duration.seconds(nextDueDate.timeIntervalSince(current) + 1)
+        overdueRefreshTask = Task { @MainActor [weak self, overdueRefreshSleep] in
+            await overdueRefreshSleep(delay)
+            guard !Task.isCancelled, let self else { return }
+            overdueRefreshTask = nil
+            await refreshDateContext()
         }
     }
 

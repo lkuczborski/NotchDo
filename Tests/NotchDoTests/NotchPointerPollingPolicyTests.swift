@@ -41,4 +41,15 @@ struct NotchPointerPollingPolicyTests {
             )
         )
     }
+
+    @Test("Polling runs while the pointer is pushed against the top of the screen")
+    func topmostEdgePolls() {
+        #expect(
+            NotchPointerPollingPolicy.shouldPoll(
+                pointer: CGPoint(x: 720, y: screen.maxY),
+                screenFrame: screen,
+                isExpanded: false
+            )
+        )
+    }
 }
