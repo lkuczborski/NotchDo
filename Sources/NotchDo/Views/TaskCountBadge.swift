@@ -12,7 +12,9 @@ struct TaskCountBadge: View {
             .minimumScaleFactor(0.7)
             .foregroundStyle(.black.opacity(0.72))
             .contentTransition(.numericText())
-            .frame(width: diameter, height: diameter)
-            .background(color, in: Circle())
+            .padding(.horizontal, count > 99 ? 5 : 0)
+            .frame(minWidth: diameter)
+            .frame(height: diameter)
+            .background(color, in: Capsule())
     }
 }

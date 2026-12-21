@@ -7,6 +7,8 @@ import Observation
 final class RemindersStore: NSObject {
     static let selectedCalendarIdentifierDefaultsKey =
         "notchdo.selectedCalendarIdentifier"
+    static let selectedSmartScopeDefaultsKey =
+        "notchdo.selectedSmartScope"
 
     private(set) var authorization: ReminderAuthorizationState = .notDetermined
     private(set) var syncState: ReminderSyncState = .idle
@@ -201,6 +203,7 @@ final class RemindersStore: NSObject {
     func selectCalendar(_ identifier: String) {
         guard calendars.contains(where: { $0.calendarIdentifier == identifier }) else { return }
         selectedSmartScope = nil
+        persistSelectedSmartScope()
         setSelectedCalendarIdentifier(identifier)
         Task { await reload() }
     }
@@ -209,6 +212,7 @@ final class RemindersStore: NSObject {
         guard selectedSmartScope != scope else { return }
         dismissCompletionUndo()
         selectedSmartScope = scope
+        persistSelectedSmartScope()
         Task { await reload() }
     }
 
@@ -325,28 +329,13 @@ final class RemindersStore: NSObject {
             let calendar = try eventStore.createReminderCalendar(title: cleanTitle)
             loadCalendars()
             selectedSmartScope = nil
+            persistSelectedSmartScope()
             setSelectedCalendarIdentifier(calendar.calendarIdentifier)
             await reload()
             return true
         } catch {
             syncState = .failed("Couldn’t create the list. \(error.localizedDescription)")
             return false
-        }
-    }
-
-    func rename(_ reminder: EKReminder, to title: String) async {
-        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanTitle.isEmpty, canModify(reminder) else { return }
-
-        let previousTitle = reminder.title
-        reminder.title = cleanTitle
-
-        do {
-            try eventStore.save(reminder, commit: true)
-            await reload()
-        } catch {
-            reminder.title = previousTitle
-            syncState = .failed("Couldn’t rename the reminder. \(error.localizedDescription)")
         }
     }
 
@@ -435,10 +424,16 @@ final class RemindersStore: NSObject {
 
     func delete(_ reminder: EKReminder) async {
         guard canModify(reminder) else { return }
+        let previousReminders = reminders
+        reminders.removeAll {
+            $0.calendarItemIdentifier == reminder.calendarItemIdentifier
+        }
+        syncState = .syncing
         do {
             try eventStore.remove(reminder, commit: true)
             await reload()
         } catch {
+            reminders = previousReminders
             syncState = .failed("Couldn’t delete the reminder. \(error.localizedDescription)")
         }
     }
@@ -454,6 +449,7 @@ final class RemindersStore: NSObject {
         case .fullAccess, .authorized:
             authorization = .fullAccess
             loadCalendars()
+            restorePersistedSmartScope()
             await reload()
         case .notDetermined where requestIfNeeded:
             authorization = .requesting
@@ -462,6 +458,7 @@ final class RemindersStore: NSObject {
                 authorization = granted ? .fullAccess : .denied
                 if granted {
                     loadCalendars()
+                    restorePersistedSmartScope()
                     await reload()
                 }
             } catch {
@@ -519,6 +516,26 @@ final class RemindersStore: NSObject {
             setSelectedCalendarIdentifier(fallbackIdentifier)
         } else {
             setSelectedCalendarIdentifier(nil)
+        }
+    }
+
+    private func restorePersistedSmartScope() {
+        guard selectedSmartScope == nil,
+              let rawValue = userDefaults?.string(
+                forKey: Self.selectedSmartScopeDefaultsKey
+              ),
+              let scope = ReminderSmartScope(rawValue: rawValue) else { return }
+        selectedSmartScope = scope
+    }
+
+    private func persistSelectedSmartScope() {
+        if let selectedSmartScope {
+            userDefaults?.set(
+                selectedSmartScope.rawValue,
+                forKey: Self.selectedSmartScopeDefaultsKey
+            )
+        } else {
+            userDefaults?.removeObject(forKey: Self.selectedSmartScopeDefaultsKey)
         }
     }
 

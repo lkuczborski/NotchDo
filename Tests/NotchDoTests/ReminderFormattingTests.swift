@@ -79,6 +79,16 @@ struct ReminderFormattingTests {
         )
         #expect(tomorrow.text == "Tomorrow")
 
+        reminder.dueDateComponents = dueComponents(2026, 8, 2)
+        let yesterday = try #require(
+            reminder.notchDueMetadata(
+                relativeTo: fixedDate(2026, 8, 3, hour: 12),
+                calendar: fixedCalendar()
+            )
+        )
+        #expect(yesterday.text == "Yesterday")
+        #expect(yesterday.isOverdue)
+
         reminder.dueDateComponents = dueComponents(2026, 9, 12)
         let dated = try #require(
             reminder.notchDueMetadata(
@@ -90,6 +100,17 @@ struct ReminderFormattingTests {
             .dateTime.month(.abbreviated).day()
         ))
         #expect(!dated.isOverdue)
+
+        reminder.dueDateComponents = dueComponents(2027, 1, 4)
+        let nextYear = try #require(
+            reminder.notchDueMetadata(
+                relativeTo: fixedDate(2026, 8, 3),
+                calendar: fixedCalendar()
+            )
+        )
+        #expect(nextYear.text == fixedDate(2027, 1, 4).formatted(
+            .dateTime.month(.abbreviated).day().year()
+        ))
     }
 
     @Test("Timed reminders include time and become overdue at the exact instant")
