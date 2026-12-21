@@ -115,12 +115,13 @@ struct QuickCaptureView: View {
                 }
             } label: {
                 Label(destinationTitle, systemImage: "tray")
-                    .lineLimit(1).frame(maxWidth: 100)
+                    .lineLimit(1)
+                    .capturePill()
             }
-            .menuStyle(.borderlessButton)
+            // The borderless menu style stretches to fill the row.
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
-            .capturePill()
             .disabled(store.writableCalendars.isEmpty)
             .accessibilityLabel("Reminder list, \(destinationTitle)")
 

@@ -315,12 +315,15 @@ struct ReminderRow: View {
         if due != nil || priority != nil || hasNotes || repeats {
             HStack(spacing: 8) {
                 if let due {
-                    Label(due.text, systemImage: "calendar")
-                        .foregroundStyle(
-                            due.isOverdue
-                                ? Color.red.opacity(0.9)
-                                : .white.opacity(0.55)
-                        )
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                        Text(due.text)
+                    }
+                    .foregroundStyle(
+                        due.isOverdue
+                            ? Color.red.opacity(0.9)
+                            : .white.opacity(0.55)
+                    )
                 }
                 if let priority {
                     Text(priority)
@@ -335,7 +338,6 @@ struct ReminderRow: View {
             }
             .font(.system(size: 9.5, weight: .semibold, design: .rounded))
             .foregroundStyle(.white.opacity(0.5))
-            .padding(.leading, -5)
         }
     }
 

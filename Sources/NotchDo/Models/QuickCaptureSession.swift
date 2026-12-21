@@ -79,8 +79,7 @@ final class QuickCaptureSession {
         presentationID &+= 1
         state.reset(
             now: now(),
-            selectedCalendarIdentifier: store.selectedCalendarIdentifier,
-            calendar: calendar
+            selectedCalendarIdentifier: store.selectedCalendarIdentifier
         )
         isSaving = false
         errorMessage = nil
