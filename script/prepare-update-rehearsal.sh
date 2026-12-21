@@ -2,7 +2,8 @@
 set -euo pipefail
 umask 077
 # Builds only. Root QA operator acquires shared UI lock before server/app launch.
-# No production identities, feed URLs, reminders, defaults or Keychain are used.
+# No production app, feed, reminders or preferences are used. An explicitly
+# selected existing identity may sign fixture code; no Keychain items are changed.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/script/sparkle-bundle.sh"
 [[ $# -ge 2 ]] || { echo "usage: $0 <new-output-directory> <resolved-swiftpm-scratch> [loopback-port] [--signing-identity <Developer ID identity>]" >&2; exit 2; }
