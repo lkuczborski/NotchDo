@@ -24,6 +24,11 @@ The app is built at `/tmp/notchdo-demo/NotchDo Demo.app`. Set
 The demo has separate preferences; check its Settings for the configured
 Quick Capture shortcut.
 
+Set `NOTCHDO_DEMO_UPDATE_AVAILABLE=1` when launching to show the simulated
+update reminder in the expanded header and menu. Choosing it clears the reminder.
+Update preferences and checks are in-memory simulations; the demo never starts
+Sparkle, contacts an update feed, downloads an update, or installs another app.
+
 ## Isolation
 
 - `NOTCHDO_DEMO` is a compile-time flag, not a production setting.

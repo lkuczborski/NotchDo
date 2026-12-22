@@ -11,7 +11,9 @@ if [[ "$MODE" == "--debug" || "$MODE" == "debug" ]]; then
 fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIST_DIR="$ROOT_DIR/dist"
+source "$ROOT_DIR/script/sparkle-bundle.sh"
+DIST_DIR="${NOTCHDO_BUILD_OUTPUT:-$ROOT_DIR/dist}"
+SCRATCH_DIR="${NOTCHDO_BUILD_SCRATCH:-$ROOT_DIR/.build}"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
@@ -22,10 +24,12 @@ pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
 swift build \
     --package-path "$ROOT_DIR" \
+    --scratch-path "$SCRATCH_DIR" \
     --configuration "$BUILD_CONFIGURATION" \
     --product "$APP_NAME"
 BUILD_BINARY="$(swift build \
     --package-path "$ROOT_DIR" \
+    --scratch-path "$SCRATCH_DIR" \
     --configuration "$BUILD_CONFIGURATION" \
     --show-bin-path)/$APP_NAME"
 
@@ -35,7 +39,11 @@ cp "$BUILD_BINARY" "$APP_BINARY"
 cp "$ROOT_DIR/Support/Info.plist" "$APP_CONTENTS/Info.plist"
 cp "$ROOT_DIR/Support/NotchDo.icns" "$APP_RESOURCES/NotchDo.icns"
 cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_RESOURCES/THIRD_PARTY_NOTICES.md"
+cp "$ROOT_DIR/LICENSE" "$APP_RESOURCES/LICENSE"
 chmod +x "$APP_BINARY"
+sparkle_embed_framework "$APP_BUNDLE" "$SCRATCH_DIR"
+sparkle_sign_framework "$APP_BUNDLE" -
+sparkle_validate_bundle "$APP_BUNDLE"
 codesign \
     --force \
     --sign - \
@@ -43,6 +51,7 @@ codesign \
     --requirements "=designated => identifier \"$BUNDLE_ID\"" \
     --entitlements "$ROOT_DIR/Support/NotchDo.entitlements" \
     "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
 
 open_app() {
     /usr/bin/open -n "$APP_BUNDLE"
