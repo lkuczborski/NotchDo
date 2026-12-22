@@ -6,17 +6,28 @@ final class NotchPanelController: NSObject {
     private let store: RemindersStore
     private let layout: NotchLayoutModel
     private let interaction = NotchInteractionModel()
-    private var anchorScreen: NSScreen
+    private var anchorScreen: NSScreen?
     private var panel: NotchPanel?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
     private var pointerPollingTimer: Timer?
 
     init(store: RemindersStore) {
-        let screen = Self.preferredScreen()
         self.store = store
-        self.layout = NotchLayoutModel(screen: screen)
-        self.anchorScreen = screen
+        if let screen = Self.preferredScreen() {
+            self.layout = NotchLayoutModel(screen: screen)
+            self.anchorScreen = screen
+        } else {
+            self.layout = NotchLayoutModel(
+                geometry: NotchScreenGeometry(
+                    frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                    safeAreaTopInset: 0,
+                    auxiliaryTopLeftArea: nil,
+                    auxiliaryTopRightArea: nil
+                )
+            )
+            self.anchorScreen = nil
+        }
         super.init()
         interaction.onExpansionChange = { [weak self] expanded in
             self?.setExpanded(expanded)
@@ -24,8 +35,10 @@ final class NotchPanelController: NSObject {
         interaction.onInteraction = { [weak self] in
             self?.refreshAuthorizationForPanelInteraction()
         }
-        configurePanel()
-        installPointerMonitoring()
+        if anchorScreen != nil {
+            configurePanel()
+            installPointerMonitoring()
+        }
 
         NotificationCenter.default.addObserver(
             self,
@@ -165,26 +178,25 @@ final class NotchPanelController: NSObject {
         )
     }
 
-    private static func preferredScreen() -> NSScreen {
-        if let notchedScreen = NSScreen.screens.first(where: {
-            $0.safeAreaInsets.top > 0
-                && $0.auxiliaryTopLeftArea != nil
-                && $0.auxiliaryTopRightArea != nil
-        }) {
-            return notchedScreen
-        }
-
-        let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.first(where: { $0.frame.contains(pointer) })
-            ?? NSScreen.main
-            ?? NSScreen.screens[0]
+    private static func preferredScreen() -> NSScreen? {
+        NotchScreenSelection.preferredScreen(
+            from: NSScreen.screens,
+            main: NSScreen.main,
+            pointer: NSEvent.mouseLocation
+        )
     }
 
     @objc
     private func screenParametersDidChange() {
+        guard let screen = Self.preferredScreen() else { return }
+        anchorScreen = screen
+        layout.update(for: screen)
+        if panel == nil {
+            configurePanel()
+            installPointerMonitoring()
+            panel?.orderFrontRegardless()
+        }
         guard let panel else { return }
-        anchorScreen = Self.preferredScreen()
-        layout.update(for: anchorScreen)
         panel.setFrame(frame(for: layout.metrics.expandedSize), display: true)
         updatePointerLocation()
     }

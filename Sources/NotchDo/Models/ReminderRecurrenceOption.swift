@@ -27,6 +27,11 @@ enum ReminderRecurrenceOption: String, CaseIterable, Identifiable {
             return
         }
 
+        guard Self.isSimpleRepeatingRule(rule) else {
+            self = .custom
+            return
+        }
+
         switch rule.frequency {
         case .daily: self = .daily
         case .weekly: self = .weekly
@@ -34,6 +39,21 @@ enum ReminderRecurrenceOption: String, CaseIterable, Identifiable {
         case .yearly: self = .yearly
         @unknown default: self = .custom
         }
+    }
+
+    private static func isSimpleRepeatingRule(_ rule: EKRecurrenceRule) -> Bool {
+        rule.interval == 1
+            && rule.recurrenceEnd == nil
+            && isEmpty(rule.daysOfTheWeek)
+            && isEmpty(rule.daysOfTheMonth)
+            && isEmpty(rule.monthsOfTheYear)
+            && isEmpty(rule.weeksOfTheYear)
+            && isEmpty(rule.daysOfTheYear)
+            && isEmpty(rule.setPositions)
+    }
+
+    private static func isEmpty<T>(_ values: [T]?) -> Bool {
+        values?.isEmpty ?? true
     }
 
     var recurrenceRule: EKRecurrenceRule? {

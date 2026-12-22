@@ -58,8 +58,9 @@ app already owns it, NotchDo reports the conflict and retains the previous short
 Start typing in the bottom composer to add a reminder to the selected list.
 Click a reminder to edit its details. Escape or an outside click closes the
 active editor; scrolling keeps it open. Complete a reminder with its check
-control and use Undo to restore the most recent completion. Repeating reminders
-ask for confirmation before deletion.
+control and use Undo to restore the most recent completion. Completing a
+repeating reminder does not offer Undo, because EventKit immediately creates
+the next occurrence. Repeating reminders ask for confirmation before deletion.
 
 **Choose a list or a smart scope.** Use the header picker to switch between
 lists, create a list, or open Today, Overdue, Scheduled, or All Open. Smart

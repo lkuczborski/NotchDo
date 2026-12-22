@@ -137,6 +137,9 @@ struct ReminderListView: View {
             reminder: reminder,
             calendarColor: store.color(for: reminder),
             dueMode: store.dueMode(for: reminder),
+            referenceDate: store.referenceDate,
+            referenceCalendar: store.referenceCalendar,
+            dateContextRevision: store.dateContextRevision,
             isEditable: isEditable,
             isExpanded: expansionBinding(for: reminder.calendarItemIdentifier),
             onTransientInteraction: onTransientInteraction,
@@ -263,6 +266,7 @@ struct ReminderListView: View {
 
     private var visibleReminders: [EKReminder] {
         _ = reminderContentRevision
+        _ = store.dateContextRevision
         return ReminderSearchMatcher.filter(store.reminders, query: searchQuery)
     }
 

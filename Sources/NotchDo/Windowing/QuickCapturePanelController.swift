@@ -37,7 +37,8 @@ final class QuickCapturePanelController: NSObject {
         }
         previouslyActiveApplication = NSWorkspace.shared.frontmostApplication
         session.prepare()
-        position(panel, on: Self.activeScreen())
+        guard let screen = Self.activeScreen() else { return }
+        position(panel, on: screen)
         installOutsideClickMonitor()
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -149,11 +150,12 @@ final class QuickCapturePanelController: NSObject {
         }
     }
 
-    private static func activeScreen() -> NSScreen {
-        let pointer = NSEvent.mouseLocation
-        return NSScreen.screens.first(where: { $0.frame.contains(pointer) })
-            ?? NSScreen.main
-            ?? NSScreen.screens[0]
+    private static func activeScreen() -> NSScreen? {
+        NotchScreenSelection.activeScreen(
+            from: NSScreen.screens,
+            main: NSScreen.main,
+            pointer: NSEvent.mouseLocation
+        )
     }
 
     @objc private func applicationDidResignActive() {

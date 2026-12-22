@@ -91,6 +91,21 @@ final class FakeReminderEventStore: ReminderEventStore {
         }) == false {
             fetchedReminders?.append(reminder)
         }
+        spawnNextOccurrenceIfNeeded(afterSaving: reminder)
+    }
+
+    private func spawnNextOccurrenceIfNeeded(afterSaving reminder: EKReminder) {
+        guard ReminderRecurrenceSpawning.shouldSpawn(
+            afterSaving: reminder,
+            among: fetchedReminders ?? []
+        ) else { return }
+        let next = makeReminder()
+        ReminderRecurrenceSpawning.copyFields(
+            from: reminder,
+            to: next,
+            calendar: Calendar(identifier: .gregorian)
+        )
+        fetchedReminders?.append(next)
     }
 
     func remove(_ reminder: EKReminder, commit: Bool) throws {
