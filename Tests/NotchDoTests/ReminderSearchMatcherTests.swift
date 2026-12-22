@@ -41,4 +41,27 @@ struct ReminderSearchMatcherTests {
         #expect(matches[0] === first)
         #expect(matches[1] === last)
     }
+
+    @Test("Filtering matches reminder notes as well as titles")
+    @MainActor
+    func notesAreSearchable() {
+        let events = FakeReminderEventStore()
+        let calendar = events.makeCalendar(title: "Inbox")
+        let titled = events.makeReminder(title: "Buy milk", calendar: calendar)
+        let noted = events.makeReminder(title: "Call the studio", calendar: calendar)
+        noted.notes = "Ask about the café invoice"
+        let unrelated = events.makeReminder(title: "Water plants", calendar: calendar)
+        unrelated.notes = "Use the small can"
+
+        let matches = ReminderSearchMatcher.filter(
+            [titled, noted, unrelated],
+            query: "cafe",
+            locale: locale
+        )
+
+        #expect(matches.map(\.calendarItemIdentifier) == [
+            noted.calendarItemIdentifier
+        ])
+        #expect(matches[0] === noted)
+    }
 }

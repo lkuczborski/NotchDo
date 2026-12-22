@@ -5,8 +5,10 @@ import Observation
 @Observable
 final class GlobalShortcutStore {
     static let defaultsKey = "notchdo.globalQuickCaptureShortcut"
+    static let disabledDefaultsKey = "notchdo.globalQuickCaptureShortcutDisabled"
 
     private(set) var shortcut: GlobalShortcut
+    private(set) var isEnabled: Bool
     private(set) var registrationError: String?
     var onPerformShortcut: (@MainActor () -> Void)?
 
@@ -17,7 +19,8 @@ final class GlobalShortcutStore {
         registration = CarbonGlobalShortcutRegistration()
         userDefaults = .standard
         shortcut = Self.loadShortcut(from: .standard)
-        _ = registerCurrentShortcut()
+        isEnabled = Self.loadIsEnabled(from: .standard)
+        restoreRegistration()
     }
 
     init(
@@ -27,7 +30,12 @@ final class GlobalShortcutStore {
         self.registration = registration
         self.userDefaults = userDefaults
         shortcut = Self.loadShortcut(from: userDefaults)
-        _ = registerCurrentShortcut()
+        isEnabled = Self.loadIsEnabled(from: userDefaults)
+        restoreRegistration()
+    }
+
+    var displayName: String {
+        isEnabled ? shortcut.displayName : "Off"
     }
 
     @discardableResult
@@ -38,18 +46,32 @@ final class GlobalShortcutStore {
         }
 
         let previous = shortcut
+        let wasEnabled = isEnabled
         shortcut = candidate
+        isEnabled = true
         guard registerCurrentShortcut() else {
             shortcut = previous
-            _ = registerCurrentShortcut()
+            isEnabled = wasEnabled
+            restoreRegistration()
             registrationError = "That shortcut is already used by another app."
             return false
         }
 
-        if let data = try? JSONEncoder().encode(candidate) {
-            userDefaults?.set(data, forKey: Self.defaultsKey)
-        }
+        persistShortcut()
+        persistEnabled()
         return true
+    }
+
+    @discardableResult
+    func resetToDefault() -> Bool {
+        setShortcut(.default)
+    }
+
+    func clearShortcut() {
+        registration.unregister()
+        isEnabled = false
+        registrationError = nil
+        persistEnabled()
     }
 
     func beginRecording() {
@@ -57,7 +79,16 @@ final class GlobalShortcutStore {
     }
 
     func endRecording() {
-        _ = registerCurrentShortcut()
+        restoreRegistration()
+    }
+
+    private func restoreRegistration() {
+        if isEnabled {
+            _ = registerCurrentShortcut()
+        } else {
+            registration.unregister()
+            registrationError = nil
+        }
     }
 
     private func registerCurrentShortcut() -> Bool {
@@ -68,10 +99,24 @@ final class GlobalShortcutStore {
         return didRegister
     }
 
+    private func persistShortcut() {
+        if let data = try? JSONEncoder().encode(shortcut) {
+            userDefaults?.set(data, forKey: Self.defaultsKey)
+        }
+    }
+
+    private func persistEnabled() {
+        userDefaults?.set(!isEnabled, forKey: Self.disabledDefaultsKey)
+    }
+
     private static func loadShortcut(from userDefaults: UserDefaults?) -> GlobalShortcut {
         guard let data = userDefaults?.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode(GlobalShortcut.self, from: data),
               decoded.isValid else { return .default }
         return decoded
+    }
+
+    private static func loadIsEnabled(from userDefaults: UserDefaults?) -> Bool {
+        !(userDefaults?.bool(forKey: disabledDefaultsKey) ?? false)
     }
 }

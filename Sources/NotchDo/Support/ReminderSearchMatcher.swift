@@ -24,6 +24,7 @@ enum ReminderSearchMatcher {
     ) -> [EKReminder] {
         reminders.filter { reminder in
             matches(reminder.title, query: query, locale: locale)
+                || matches(reminder.notes ?? "", query: query, locale: locale)
         }
     }
 }

@@ -150,9 +150,8 @@ struct QuickCaptureView: View {
             .popover(isPresented: $showsCalendar) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Due date").font(.headline)
-                    DatePicker("Due date", selection: $session.dueDate, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .labelsHidden()
+                    FocuslessGraphicalDatePicker(selection: $session.dueDate)
+                        .frame(width: 220, height: 180)
                         .onChange(of: session.dueDate) { _, _ in session.includesDueDate = true }
                     HStack {
                         Button("Clear date") {

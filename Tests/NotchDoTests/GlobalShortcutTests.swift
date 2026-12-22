@@ -82,4 +82,57 @@ struct GlobalShortcutTests {
         #expect(registration.unregisterCount == 1)
         #expect(registration.registeredShortcuts == [.default, .default])
     }
+
+    @Test("An invalid shortcut reports why it was rejected")
+    func invalidShortcutError() {
+        let registration = FakeGlobalShortcutRegistration()
+        let store = GlobalShortcutStore(registration: registration, userDefaults: nil)
+        let invalid = GlobalShortcut(keyCode: UInt32(kVK_ANSI_R), modifiers: [])
+
+        #expect(!store.setShortcut(invalid))
+        #expect(store.shortcut == .default)
+        #expect(store.isEnabled)
+        #expect(
+            store.registrationError
+                == "Include Command, Control, or Option with a letter, number, Space, or function key."
+        )
+    }
+
+    @Test("Reset restores the default shortcut and Clear disables it across launches")
+    func resetAndClear() {
+        let suite = "NotchDoTests.globalShortcutReset.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let registration = FakeGlobalShortcutRegistration()
+        let store = GlobalShortcutStore(registration: registration, userDefaults: defaults)
+        let replacement = GlobalShortcut(
+            keyCode: UInt32(kVK_ANSI_N),
+            modifiers: [.command, .option]
+        )
+
+        #expect(store.setShortcut(replacement))
+        #expect(store.resetToDefault())
+        #expect(store.shortcut == .default)
+        #expect(store.isEnabled)
+        #expect(store.displayName == GlobalShortcut.default.displayName)
+
+        store.clearShortcut()
+        #expect(!store.isEnabled)
+        #expect(store.displayName == "Off")
+        #expect(defaults.bool(forKey: GlobalShortcutStore.disabledDefaultsKey))
+
+        let relaunchedRegistration = FakeGlobalShortcutRegistration()
+        let relaunched = GlobalShortcutStore(
+            registration: relaunchedRegistration,
+            userDefaults: defaults
+        )
+        #expect(!relaunched.isEnabled)
+        #expect(relaunched.displayName == "Off")
+        #expect(relaunchedRegistration.registeredShortcuts.isEmpty)
+
+        #expect(relaunched.resetToDefault())
+        #expect(relaunched.isEnabled)
+        #expect(relaunched.shortcut == .default)
+        #expect(relaunchedRegistration.registeredShortcuts == [.default])
+    }
 }

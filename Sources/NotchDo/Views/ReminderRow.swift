@@ -265,42 +265,39 @@ struct ReminderRow: View {
     }
 
     private var completionControl: some View {
-        ZStack {
-            Circle()
-                .stroke(
-                    calendarColor.opacity(isExpanded ? 0.68 : 0.46),
-                    lineWidth: 1.25
-                )
-                .frame(width: 18, height: 18)
-
-            if completionState.isCompleting {
+        Button(action: complete) {
+            ZStack {
                 Circle()
-                    .fill(calendarColor)
+                    .stroke(
+                        calendarColor.opacity(isExpanded ? 0.68 : 0.46),
+                        lineWidth: 1.25
+                    )
                     .frame(width: 18, height: 18)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 8, weight: .black))
-                    .foregroundStyle(.black.opacity(0.72))
-                    .transition(.scale.combined(with: .opacity))
-            }
 
-            if !isEditable {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.42))
+                if completionState.isCompleting {
+                    Circle()
+                        .fill(calendarColor)
+                        .frame(width: 18, height: 18)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .black))
+                        .foregroundStyle(.black.opacity(0.72))
+                        .transition(.scale.combined(with: .opacity))
+                }
+
+                if !isEditable {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.42))
+                }
             }
+            .animation(.smooth(duration: 0.16, extraBounce: 0), value: completionState.isCompleting)
+            .frame(width: 22, height: 22)
+            .contentShape(Circle())
         }
-        .animation(.smooth(duration: 0.16, extraBounce: 0), value: completionState.isCompleting)
-        .frame(width: 22, height: 22)
-        .contentShape(Circle())
-        .onTapGesture(perform: complete)
-        .allowsHitTesting(isEditable)
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(.plain)
+        .disabled(!isEditable)
         .accessibilityHidden(!isEditable)
-        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Complete \(displayTitle)")
-        .accessibilityAction {
-            complete()
-        }
     }
 
     @ViewBuilder

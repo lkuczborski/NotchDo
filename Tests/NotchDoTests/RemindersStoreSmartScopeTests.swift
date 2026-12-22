@@ -151,6 +151,47 @@ struct RemindersStoreSmartScopeTests {
         #expect(store.reminders.map(\.title) == ["External", "First"])
     }
 
+    @Test("The last selected smart scope is restored by a new store")
+    func smartScopeSelectionPersistence() async {
+        let defaultsSuite = "NotchDoTests.smartScopeSelection.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsSuite)!
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+
+        let firstEvents = FakeReminderEventStore()
+        let firstInbox = firstEvents.makeCalendar(title: "Inbox")
+        firstEvents.calendarsStub = [firstInbox]
+        firstEvents.defaultCalendarStub = firstInbox
+        let firstStore = RemindersStore(
+            eventStore: firstEvents,
+            userDefaults: defaults
+        )
+        await firstStore.start()
+        firstStore.selectSmartScope(.overdue)
+
+        #expect(
+            defaults.string(forKey: RemindersStore.selectedSmartScopeDefaultsKey)
+                == ReminderSmartScope.overdue.rawValue
+        )
+
+        let relaunchedEvents = FakeReminderEventStore()
+        relaunchedEvents.calendarsStub = [firstInbox]
+        relaunchedEvents.defaultCalendarStub = firstInbox
+        let relaunchedStore = RemindersStore(
+            eventStore: relaunchedEvents,
+            userDefaults: defaults
+        )
+        await relaunchedStore.start()
+
+        #expect(relaunchedStore.selectedSmartScope == .overdue)
+        #expect(relaunchedStore.selectedCalendarTitle == "Overdue")
+
+        relaunchedStore.selectCalendar(firstInbox.calendarIdentifier)
+        #expect(relaunchedStore.selectedSmartScope == nil)
+        #expect(
+            defaults.string(forKey: RemindersStore.selectedSmartScopeDefaultsKey) == nil
+        )
+    }
+
     @Test("Overdue picks up a reminder when its due time passes")
     func overdueRefreshesAtDueTime() async {
         let events = FakeReminderEventStore()

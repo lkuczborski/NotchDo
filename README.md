@@ -30,8 +30,8 @@ cloud service, analytics pipeline, or separate task database.
   use Today, Tomorrow, Next Week, or the date picker
 - **Smart scopes:** review Today, Overdue, Scheduled, and All Open across your
   Reminders lists, then edit each reminder in its original list
-- **Instant search:** press **Command–F** to filter loaded reminder titles in
-  the current list or smart scope; matching ignores case and accents
+- **Instant search:** press **Command–F** to filter loaded reminder titles and
+  notes in the current list or smart scope; matching ignores case and accents
 - Create lists, add reminders, complete with a brief Undo action, and swipe to delete
 - Edit title, notes, due date and time, all-day state, priority, and supported
   recurrence rules inline
@@ -70,10 +70,10 @@ and choose a list to add a reminder. Read-only lists remain browsable, with
 changes disabled.
 
 **Find a reminder.** Press **Command–F** or use the search button. Results
-update as you type without changing EventKit's order. Search matches titles:
-for example, `cafe` also finds `café`. Use the single close-search button or
-Escape to return to the unfiltered view. Search covers the current loaded
-list or smart scope, not completed reminders or notes.
+update as you type without changing EventKit's order. Search matches titles
+and notes: for example, `cafe` also finds `café`. Use the single close-search
+button or Escape to return to the unfiltered view. Search covers the current
+loaded list or smart scope, not completed reminders.
 
 **Start fresh.** If there are no lists, use Create List to make your first
 one. An empty writable list offers the composer immediately. Empty smart

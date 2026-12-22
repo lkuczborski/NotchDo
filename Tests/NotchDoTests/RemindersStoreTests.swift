@@ -510,13 +510,21 @@ struct RemindersStoreTests {
         #expect(!store.canModify(reminder))
         #expect(await !store.addReminder(title: "Blocked add"))
         #expect(await !store.setCompleted(reminder))
-        await store.rename(reminder, to: "Blocked rename")
+
+        var blockedTitle = ReminderDraft(reminder: reminder)
+        blockedTitle.title = "Blocked rename"
+        let blockedTitleResult = await store.update(
+            reminder,
+            with: blockedTitle,
+            fields: [.title]
+        )
 
         var draft = ReminderDraft(reminder: reminder)
         draft.notes = "Blocked notes"
         let updateResult = await store.update(reminder, with: draft, fields: [.notes])
         await store.delete(reminder)
 
+        #expect(!blockedTitleResult.succeeded)
         #expect(!updateResult.succeeded)
         #expect(reminder.title == "Original")
         #expect(reminder.notes == nil)
@@ -869,32 +877,6 @@ struct RemindersStoreTests {
         sleeper.resumeAll()
     }
 
-    @Test("Rename trims valid titles, ignores empty titles, and restores on failure")
-    func rename() async {
-        let events = FakeReminderEventStore()
-        let inbox = events.makeCalendar(title: "Inbox")
-        events.calendarsStub = [inbox]
-        let reminder = events.makeReminder(title: "Original", calendar: inbox)
-        events.fetchedReminders = [reminder]
-        let store = RemindersStore(eventStore: events)
-        await store.start()
-
-        await store.rename(reminder, to: " \n ")
-        #expect(reminder.title == "Original")
-        #expect(events.savedReminders.isEmpty)
-
-        await store.rename(reminder, to: "  Renamed  ")
-        #expect(reminder.title == "Renamed")
-
-        events.saveError = TestFailure.requested
-        await store.rename(reminder, to: "Failed")
-        #expect(reminder.title == "Renamed")
-        guard case .failed = store.syncState else {
-            Issue.record("A rename save error should be surfaced")
-            return
-        }
-    }
-
     @Test("Update applies selected fields, preserves custom recurrence, and stamps sync time")
     func updateSelectedFields() async {
         let events = FakeReminderEventStore()
@@ -1104,6 +1086,39 @@ struct RemindersStoreTests {
 
         events.removeError = nil
         await store.delete(reminder)
+        #expect(store.reminders.isEmpty)
+        #expect(events.removedReminders.last === reminder)
+    }
+
+    @Test("Delete removes the reminder immediately and rolls back if EventKit fails")
+    func optimisticDelete() async throws {
+        let events = FakeReminderEventStore()
+        let inbox = events.makeCalendar(title: "Inbox")
+        events.calendarsStub = [inbox]
+        let reminder = events.makeReminder(title: "Delete me", calendar: inbox)
+        events.fetchedReminders = [reminder]
+        let store = RemindersStore(eventStore: events)
+        await store.start()
+
+        events.completesFetchImmediately = false
+        events.removeError = TestFailure.requested
+        await store.delete(reminder)
+        #expect(store.reminders.contains { $0 === reminder })
+        guard case .failed = store.syncState else {
+            Issue.record("A failed delete should restore the reminder and surface the error")
+            return
+        }
+
+        events.removeError = nil
+        let deletion = Task { await store.delete(reminder) }
+        for _ in 0..<20 where store.reminders.contains(where: { $0 === reminder }) {
+            await Task.yield()
+        }
+        #expect(store.reminders.isEmpty)
+        #expect(store.syncState == .syncing)
+        let completion = try #require(events.pendingFetchCompletions.last)
+        completion([])
+        await deletion.value
         #expect(store.reminders.isEmpty)
         #expect(events.removedReminders.last === reminder)
     }

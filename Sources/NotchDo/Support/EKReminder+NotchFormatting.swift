@@ -38,9 +38,15 @@ extension EKReminder {
 
         if calendar.isDate(dueDate, inSameDayAs: now) {
             dayText = "Today"
+        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+                  calendar.isDate(dueDate, inSameDayAs: yesterday) {
+            dayText = "Yesterday"
         } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
                   calendar.isDate(dueDate, inSameDayAs: tomorrow) {
             dayText = "Tomorrow"
+        } else if calendar.component(.year, from: dueDate)
+                    != calendar.component(.year, from: now) {
+            dayText = dueDate.formatted(.dateTime.month(.abbreviated).day().year())
         } else {
             dayText = dueDate.formatted(.dateTime.month(.abbreviated).day())
         }
