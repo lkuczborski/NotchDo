@@ -32,20 +32,19 @@ struct QuickCaptureStateTests {
 
     @Test("Reset clears previous input and follows the current list")
     func reset() {
-        let now = Date(timeIntervalSince1970: 100)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = fixedDate(2026, 8, 24, hour: 23, minute: 30)
         var state = QuickCaptureState(now: .distantPast, calendarIdentifier: "old")
         state.title = "Stale"
         state.notes = "Stale notes"
         state.includesDueDate = true
 
-        state.reset(now: now, selectedCalendarIdentifier: "work", calendar: calendar)
+        state.reset(now: now, selectedCalendarIdentifier: "work")
 
         #expect(state.title.isEmpty)
         #expect(state.notes.isEmpty)
         #expect(!state.includesDueDate)
         #expect(state.calendarIdentifier == "work")
-        #expect(state.dueDate == now.addingTimeInterval(3_600))
+        // Late in the evening the calendar must still open on today.
+        #expect(fixedCalendar().isDate(state.dueDate, inSameDayAs: now))
     }
 }

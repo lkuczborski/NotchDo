@@ -3,21 +3,25 @@ import AppKit
 final class ScrollActivityDetectorCoordinator: NSObject {
     var expandedRowIndex: Int?
     var onScroll: () -> Void
+    var onMetricsChange: @MainActor (VerticalScrollIndicatorMetrics) -> Void
     var onOutsideClick: () -> Void
     var onEscape: () -> Void
 
     private weak var scrollView: NSScrollView?
     private weak var tableView: NSTableView?
     private var eventMonitor: Any?
+    private var isMetricsReportScheduled = false
 
     init(
         expandedRowIndex: Int?,
         onScroll: @escaping () -> Void,
+        onMetricsChange: @escaping @MainActor (VerticalScrollIndicatorMetrics) -> Void,
         onOutsideClick: @escaping () -> Void,
         onEscape: @escaping () -> Void
     ) {
         self.expandedRowIndex = expandedRowIndex
         self.onScroll = onScroll
+        self.onMetricsChange = onMetricsChange
         self.onOutsideClick = onOutsideClick
         self.onEscape = onEscape
         super.init()
@@ -87,6 +91,50 @@ final class ScrollActivityDetectorCoordinator: NSObject {
     private func attach(to scrollView: NSScrollView) {
         self.scrollView = scrollView
         tableView = scrollView.containedTableView
+        observeMetrics(of: scrollView)
+    }
+
+    private func observeMetrics(of scrollView: NSScrollView) {
+        let clipView = scrollView.contentView
+        clipView.postsBoundsChangedNotifications = true
+        clipView.postsFrameChangedNotifications = true
+        scrollView.documentView?.postsFrameChangedNotifications = true
+
+        let center = NotificationCenter.default
+        let selector = #selector(scrollMetricsDidChange)
+        center.addObserver(
+            self, selector: selector,
+            name: NSView.boundsDidChangeNotification, object: clipView
+        )
+        center.addObserver(
+            self, selector: selector,
+            name: NSView.frameDidChangeNotification, object: clipView
+        )
+        if let documentView = scrollView.documentView {
+            center.addObserver(
+                self, selector: selector,
+                name: NSView.frameDidChangeNotification, object: documentView
+            )
+        }
+        scrollMetricsDidChange()
+    }
+
+    /// AppKit can post these during layout, so report once it has finished.
+    @objc private func scrollMetricsDidChange() {
+        guard !isMetricsReportScheduled else { return }
+        isMetricsReportScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            isMetricsReportScheduled = false
+            guard let scrollView, let documentView = scrollView.documentView else { return }
+            let clipView = scrollView.contentView
+            let insets = clipView.contentInsets
+            onMetricsChange(VerticalScrollIndicatorMetrics(
+                contentOffset: clipView.bounds.minY + insets.top,
+                contentHeight: documentView.frame.height,
+                viewportHeight: clipView.bounds.height - insets.top - insets.bottom
+            ))
+        }
     }
 
     private func isInsideRow(_ row: Int, event: NSEvent) -> Bool {

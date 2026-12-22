@@ -13,6 +13,7 @@ struct NotchHeaderView: View {
     @State private var isOptionsPresented = false
     @FocusState private var focusedPickerSelection: ReminderPickerSelection?
     @Environment(\.openSettings) private var openSettings
+    @Environment(UpdaterStore.self) private var updater
 
     init(
         store: RemindersStore,
@@ -33,6 +34,19 @@ struct NotchHeaderView: View {
             listSelector
 
             Spacer(minLength: 10)
+
+            if updater.snapshot.availableVersion != nil {
+                Button(action: updater.checkForUpdates) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.notchAccent)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(!updater.canCheckForUpdates)
+                .accessibilityLabel(updater.checkForUpdatesTitle)
+                .help(updater.checkForUpdatesTitle)
+            }
 
             Button(action: onSearch) {
                 Image(systemName: "magnifyingglass")
@@ -208,6 +222,9 @@ struct NotchHeaderView: View {
                         }
                     }
                 }
+                .transientVerticalScrollIndicator(
+                    hint: ScrollIndicatorHint(isVisible: true, contentID: nil)
+                )
                 .frame(maxHeight: 190)
             }
 
@@ -257,6 +274,12 @@ struct NotchHeaderView: View {
                 openSettings()
                 NSApp.activate(ignoringOtherApps: true)
             }
+
+            optionButton(updater.checkForUpdatesTitle, systemImage: "arrow.down.circle") {
+                isOptionsPresented = false
+                updater.checkForUpdates()
+            }
+            .disabled(!updater.canCheckForUpdates)
 
             Divider()
                 .padding(.vertical, 3)

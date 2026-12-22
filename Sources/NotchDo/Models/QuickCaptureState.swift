@@ -9,10 +9,10 @@ struct QuickCaptureState: Equatable {
 
     init(
         now: Date = Date(),
-        calendarIdentifier: String? = nil,
-        calendar: Calendar = .autoupdatingCurrent
+        calendarIdentifier: String? = nil
     ) {
-        dueDate = calendar.date(byAdding: .hour, value: 1, to: now) ?? now
+        // Quick capture saves dates without a time, so start on today itself.
+        dueDate = now
         self.calendarIdentifier = calendarIdentifier
     }
 
@@ -32,13 +32,11 @@ struct QuickCaptureState: Equatable {
 
     mutating func reset(
         now: Date = Date(),
-        selectedCalendarIdentifier: String?,
-        calendar: Calendar = .autoupdatingCurrent
+        selectedCalendarIdentifier: String?
     ) {
         self = QuickCaptureState(
             now: now,
-            calendarIdentifier: selectedCalendarIdentifier,
-            calendar: calendar
+            calendarIdentifier: selectedCalendarIdentifier
         )
     }
 }

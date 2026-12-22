@@ -5,13 +5,15 @@ import SwiftUI
 struct SettingsView: View {
     let store: RemindersStore
     let globalShortcut: GlobalShortcutStore
+    let updater: UpdaterStore
     @State private var launchAtLogin: LaunchAtLoginStore
 
     @Environment(\.scenePhase) private var scenePhase
 
-    init(store: RemindersStore, globalShortcut: GlobalShortcutStore) {
+    init(store: RemindersStore, globalShortcut: GlobalShortcutStore, updater: UpdaterStore) {
         self.store = store
         self.globalShortcut = globalShortcut
+        self.updater = updater
         #if NOTCHDO_DEMO
         _launchAtLogin = State(initialValue: LaunchAtLoginStore(service: DemoLoginItemService()))
         #else
@@ -22,10 +24,12 @@ struct SettingsView: View {
     init(
         store: RemindersStore,
         globalShortcut: GlobalShortcutStore,
+        updater: UpdaterStore,
         launchAtLogin: LaunchAtLoginStore
     ) {
         self.store = store
         self.globalShortcut = globalShortcut
+        self.updater = updater
         _launchAtLogin = State(initialValue: launchAtLogin)
     }
 
@@ -75,6 +79,10 @@ struct SettingsView: View {
             Divider()
 
             ShortcutRecorderView(store: globalShortcut)
+
+            Divider()
+
+            UpdaterSettingsSection(store: updater)
 
             Divider()
 

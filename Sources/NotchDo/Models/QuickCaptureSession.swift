@@ -11,30 +11,36 @@ final class QuickCaptureSession {
     private let store: RemindersStore
     private let now: () -> Date
     private let calendar: Calendar
+    private let updateSafety: UpdateSafetyStore?
+    private let updateDraftID = UUID()
+    private var isPresented = false
+    private var preservesDraftOnNextPresentation = false
 
     init(
         store: RemindersStore,
         now: @escaping () -> Date = Date.init,
-        calendar: Calendar = .autoupdatingCurrent
+        calendar: Calendar = .autoupdatingCurrent,
+        updateSafety: UpdateSafetyStore? = nil
     ) {
         self.store = store
         self.now = now
         self.calendar = calendar
+        self.updateSafety = updateSafety
     }
 
     var title: String {
         get { state.title }
-        set { state.title = newValue }
+        set { state.title = newValue; protectDraft() }
     }
 
     var notes: String {
         get { state.notes }
-        set { state.notes = newValue }
+        set { state.notes = newValue; protectDraft() }
     }
 
     var includesDueDate: Bool {
         get { state.includesDueDate }
-        set { state.includesDueDate = newValue }
+        set { state.includesDueDate = newValue; protectDraft() }
     }
 
     var dueDate: Date {
@@ -66,6 +72,7 @@ final class QuickCaptureSession {
         schedule.apply(to: &draft, now: now(), calendar: calendar)
         state.includesDueDate = draft.hasDueDate
         state.dueDate = draft.dueDate
+        protectDraft()
     }
 
     func isScheduled(_ schedule: ReminderQuickSchedule) -> Bool {
@@ -76,15 +83,40 @@ final class QuickCaptureSession {
     }
 
     func prepare() {
+        isPresented = true
+        if preservesDraftOnNextPresentation {
+            preservesDraftOnNextPresentation = false
+            reconcileDestination()
+            protectDraft()
+            return
+        }
         presentationID &+= 1
         state.reset(
             now: now(),
-            selectedCalendarIdentifier: store.selectedCalendarIdentifier,
-            calendar: calendar
+            selectedCalendarIdentifier: store.selectedCalendarIdentifier
         )
         isSaving = false
         errorMessage = nil
         reconcileDestination()
+        protectDraft()
+    }
+
+    func endPresentation(discardDraft: Bool = true) {
+        isPresented = false
+        preservesDraftOnNextPresentation = !discardDraft && hasInput
+        protectDraft()
+    }
+
+    private var hasInput: Bool {
+        !state.title.isEmpty || !state.notes.isEmpty || state.includesDueDate
+    }
+
+    private func protectDraft() {
+        updateSafety?.setPending(
+            (isPresented || preservesDraftOnNextPresentation) && hasInput,
+            for: updateDraftID,
+            reason: "Quick reminder"
+        )
     }
 
     func submit() async -> Bool {
@@ -94,6 +126,8 @@ final class QuickCaptureSession {
             return false
         }
         let submittedPresentation = presentationID
+        let operation = updateSafety?.beginOperation(reason: "Saving a quick reminder")
+        defer { if let operation { updateSafety?.endOperation(operation) } }
         isSaving = true
         errorMessage = nil
         let didSave = await store.addReminder(
@@ -102,7 +136,12 @@ final class QuickCaptureSession {
         )
         guard presentationID == submittedPresentation else { return false }
         isSaving = false
-        if !didSave {
+        if didSave {
+            preservesDraftOnNextPresentation = false
+            // The saved draft remains visible until the panel dismisses, but it
+            // is no longer unsaved work. A later presentation has its own input.
+            updateSafety?.setPending(false, for: updateDraftID, reason: "Quick reminder")
+        } else {
             errorMessage = store.syncErrorMessage
                 ?? "Choose a writable Reminders list and try again."
         }

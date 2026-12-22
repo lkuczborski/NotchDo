@@ -115,12 +115,13 @@ struct QuickCaptureView: View {
                 }
             } label: {
                 Label(destinationTitle, systemImage: "tray")
-                    .lineLimit(1).frame(maxWidth: 100)
+                    .lineLimit(1)
+                    .capturePill()
             }
-            .menuStyle(.borderlessButton)
+            // The borderless menu style stretches to fill the row.
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
-            .capturePill()
             .disabled(store.writableCalendars.isEmpty)
             .accessibilityLabel("Reminder list, \(destinationTitle)")
 
@@ -151,7 +152,9 @@ struct QuickCaptureView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Due date").font(.headline)
                     FocuslessGraphicalDatePicker(selection: $session.dueDate)
-                        .frame(width: 220, height: 180)
+                        // AppKit draws this calendar at one fixed size, so let
+                        // the popover fit it instead of padding it out.
+                        .fixedSize()
                         .onChange(of: session.dueDate) { _, _ in session.includesDueDate = true }
                     HStack {
                         Button("Clear date") {

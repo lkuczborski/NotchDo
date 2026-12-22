@@ -20,6 +20,8 @@ struct ReminderRow: View {
     @State private var completionState = ReminderCompletionState()
     @State private var pendingFields: Set<ReminderEditField> = []
     @State private var saveTask: Task<Void, Never>?
+    @State private var updateDraftID = UUID()
+    @Environment(\.updateSafety) private var updateSafety
     @FocusState private var titleFocused: Bool
 
     init(
@@ -238,6 +240,7 @@ struct ReminderRow: View {
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
                     .padding(.leading, 5.5)
                     .padding(.trailing, 4)
                     .padding(.top, 8)
@@ -314,12 +317,15 @@ struct ReminderRow: View {
         if due != nil || priority != nil || hasNotes || repeats {
             HStack(spacing: 8) {
                 if let due {
-                    Label(due.text, systemImage: "calendar")
-                        .foregroundStyle(
-                            due.isOverdue
-                                ? Color.red.opacity(0.9)
-                                : .white.opacity(0.55)
-                        )
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                        Text(due.text)
+                    }
+                    .foregroundStyle(
+                        due.isOverdue
+                            ? Color.red.opacity(0.9)
+                            : .white.opacity(0.55)
+                    )
                 }
                 if let priority {
                     Text(priority)
@@ -334,7 +340,6 @@ struct ReminderRow: View {
             }
             .font(.system(size: 9.5, weight: .semibold, design: .rounded))
             .foregroundStyle(.white.opacity(0.5))
-            .padding(.leading, -5)
         }
     }
 
@@ -408,6 +413,7 @@ struct ReminderRow: View {
 
     private func queueSave(_ field: ReminderEditField) {
         pendingFields.insert(field)
+        updateSafety?.setPending(true, for: updateDraftID, reason: "Editing a reminder")
         saveTask?.cancel()
         saveTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(450))
@@ -473,8 +479,11 @@ struct ReminderRow: View {
         guard !pendingFields.isEmpty else { return }
         let fields = pendingFields
         let snapshot = draft
+        let operation = updateSafety?.beginOperation(reason: "Saving reminder changes")
         pendingFields.removeAll()
+        updateSafety?.setPending(false, for: updateDraftID, reason: "Editing a reminder")
         Task { @MainActor in
+            defer { if let operation { updateSafety?.endOperation(operation) } }
             let result = await onUpdate(snapshot, fields)
             reconcileDraft(after: result, fields: fields, snapshot: snapshot)
         }
@@ -486,6 +495,7 @@ struct ReminderRow: View {
         } else {
             saveTask?.cancel()
             saveTask = nil
+            updateSafety?.setPending(false, for: updateDraftID, reason: "Editing a reminder")
         }
     }
 
@@ -494,7 +504,10 @@ struct ReminderRow: View {
         let fields = pendingFields
         guard !fields.isEmpty else { return }
         let snapshot = draft
+        let operation = updateSafety?.beginOperation(reason: "Saving reminder changes")
+        defer { if let operation { updateSafety?.endOperation(operation) } }
         pendingFields.removeAll()
+        updateSafety?.setPending(false, for: updateDraftID, reason: "Editing a reminder")
         let result = await onUpdate(snapshot, fields)
         reconcileDraft(after: result, fields: fields, snapshot: snapshot)
     }

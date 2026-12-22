@@ -10,9 +10,9 @@ final class QuickCapturePanelController: NSObject {
     private var localClickMonitor: Any?
     private var previouslyActiveApplication: NSRunningApplication?
 
-    init(store: RemindersStore) {
+    init(store: RemindersStore, updateSafety: UpdateSafetyStore? = nil) {
         self.store = store
-        session = QuickCaptureSession(store: store)
+        session = QuickCaptureSession(store: store, updateSafety: updateSafety)
         super.init()
         configurePanel()
         NotificationCenter.default.addObserver(
@@ -56,8 +56,9 @@ final class QuickCapturePanelController: NSObject {
         }
     }
 
-    func dismiss(restorePreviousApplication: Bool = true) {
+    func dismiss(restorePreviousApplication: Bool = true, discardDraft: Bool = true) {
         guard let panel, panel.isVisible else { return }
+        session.endPresentation(discardDraft: discardDraft)
         removeOutsideClickMonitor()
         panel.orderOut(nil)
         if restorePreviousApplication, NSApp.isActive,
@@ -125,7 +126,9 @@ final class QuickCapturePanelController: NSObject {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
-            Task { @MainActor in self?.dismiss(restorePreviousApplication: false) }
+            Task { @MainActor in
+                self?.dismiss(restorePreviousApplication: false, discardDraft: false)
+            }
         }
         localClickMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
@@ -133,7 +136,7 @@ final class QuickCapturePanelController: NSObject {
             // Clicks in our popovers belong to capture. Other app windows do not.
             if let window = event.window,
                window is NotchPanel || !(window is NSPanel) {
-                self?.dismiss(restorePreviousApplication: false)
+                self?.dismiss(restorePreviousApplication: false, discardDraft: false)
             }
             return event
         }
@@ -159,6 +162,6 @@ final class QuickCapturePanelController: NSObject {
     }
 
     @objc private func applicationDidResignActive() {
-        dismiss(restorePreviousApplication: false)
+        dismiss(restorePreviousApplication: false, discardDraft: false)
     }
 }

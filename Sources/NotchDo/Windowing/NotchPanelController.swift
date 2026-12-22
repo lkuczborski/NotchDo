@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class NotchPanelController: NSObject {
     private let store: RemindersStore
+    private let updater: UpdaterStore
+    private let updateSafety: UpdateSafetyStore
     private let layout: NotchLayoutModel
     private let interaction = NotchInteractionModel()
     private var anchorScreen: NSScreen?
@@ -12,8 +14,10 @@ final class NotchPanelController: NSObject {
     private var localMouseMonitor: Any?
     private var pointerPollingTimer: Timer?
 
-    init(store: RemindersStore) {
+    init(store: RemindersStore, updater: UpdaterStore, updateSafety: UpdateSafetyStore) {
         self.store = store
+        self.updater = updater
+        self.updateSafety = updateSafety
         if let screen = Self.preferredScreen() {
             self.layout = NotchLayoutModel(screen: screen)
             self.anchorScreen = screen
@@ -90,6 +94,8 @@ final class NotchPanelController: NSObject {
         ]
 
         let rootView = NotchRootView(store: store, layout: layout, interaction: interaction)
+            .environment(updater)
+            .environment(\.updateSafety, updateSafety)
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.sizingOptions = []
         hostingView.wantsLayer = true

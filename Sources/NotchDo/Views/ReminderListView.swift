@@ -12,6 +12,7 @@ struct ReminderListView: View {
     @State private var expandedReminderIdentifier: String?
     @State private var menuTracking = NotchMenuTrackingState()
     @State private var scrollIndicatorTrigger = 0
+    @State private var scrollIndicatorModel = ScrollIndicatorModel()
     @State private var revealTask: Task<Void, Never>?
     @State private var deletionConfirmation = ReminderDeletionConfirmation()
     @State private var reminderContentRevision = 0
@@ -92,7 +93,15 @@ struct ReminderListView: View {
                     .listStyle(.plain)
                     .contentMargins(.horizontal, 0, for: .scrollContent)
                     .scrollContentBackground(.hidden)
-                    .transientVerticalScrollIndicator(trigger: scrollIndicatorTrigger)
+                    .transientVerticalScrollIndicator(
+                        trigger: scrollIndicatorTrigger,
+                        hint: ScrollIndicatorHint(
+                            isVisible: isPanelExpanded,
+                            contentID: store.selectedSmartScope?.rawValue
+                                ?? store.selectedCalendarIdentifier
+                        ),
+                        model: scrollIndicatorModel
+                    )
                     .padding(.leading, -8)
                     .padding(.trailing, -10)
                     .background {
@@ -101,6 +110,7 @@ struct ReminderListView: View {
                             onScroll: {
                                 scrollIndicatorTrigger &+= 1
                             },
+                            onMetricsChange: { scrollIndicatorModel.metrics = $0 },
                             onOutsideClick: collapseExpandedReminder,
                             onEscape: collapseExpandedReminder
                         )
