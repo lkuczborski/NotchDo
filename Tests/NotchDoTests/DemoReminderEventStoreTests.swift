@@ -18,6 +18,14 @@ struct DemoReminderEventStoreTests {
         #expect(store.selectedCalendarIdentifier == studio.calendarIdentifier)
         #expect(store.reminders.count == 8)
         #expect(store.reminders.allSatisfy { $0.calendar === studio })
+        let completed = fake.makeReminder()
+        completed.title = "Already done"
+        completed.calendar = studio
+        completed.isCompleted = true
+        try fake.save(completed, commit: true)
+        await store.reload()
+        #expect(store.reminders.count == 8)
+        #expect(!store.reminders.contains { $0.title == "Already done" })
         let item = fake.makeReminder()
         item.title = "Fictional capture"
         item.calendar = studio

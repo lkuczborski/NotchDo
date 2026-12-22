@@ -151,6 +151,54 @@ struct RemindersStoreSmartScopeTests {
         #expect(store.reminders.map(\.title) == ["External", "First"])
     }
 
+    @Test("Overdue picks up a reminder when its due time passes")
+    func overdueRefreshesAtDueTime() async {
+        let events = FakeReminderEventStore()
+        let inbox = events.makeCalendar(title: "Inbox")
+        let meeting = events.makeReminder(
+            title: "Meeting",
+            calendar: inbox,
+            dueDateComponents: dueComponents(2026, 8, 24, hour: 14)
+        )
+        events.calendarsStub = [inbox]
+        events.fetchedReminders = [meeting]
+        let sleeper = TestDelaySleeper()
+        defer { sleeper.resumeAll() }
+        var current = fixedDate(2026, 8, 24, hour: 12)
+        var delays: [Duration] = []
+        let store = RemindersStore(
+            eventStore: events,
+            now: { current },
+            calendar: fixedCalendar(),
+            overdueRefreshSleep: { duration in
+                delays.append(duration)
+                await sleeper.sleep(for: duration)
+            }
+        )
+        await store.start()
+        store.selectSmartScope(.overdue)
+        await waitForFetch(events, count: 2)
+        // Selecting the scope cancels the first list's pending refresh.
+        for _ in 0..<50 where delays.count < 2 || sleeper.pendingCount != 1 {
+            await Task.yield()
+        }
+        #expect(store.reminders.isEmpty)
+        #expect(delays.last == .seconds(7201))
+        #expect(sleeper.pendingCount == 1)
+
+        let revision = store.dateContextRevision
+        current = fixedDate(2026, 8, 24, hour: 14).addingTimeInterval(1)
+        sleeper.resumeNext()
+        await waitForFetch(events, count: 3)
+        for _ in 0..<20 where store.reminders.isEmpty {
+            await Task.yield()
+        }
+
+        #expect(store.reminders.first === meeting)
+        #expect(store.dateContextRevision == revision + 1)
+        #expect(sleeper.pendingCount == 0)
+    }
+
     private func waitForFetch(_ events: FakeReminderEventStore, count: Int) async {
         for _ in 0..<20 where events.fetchCount < count {
             await Task.yield()

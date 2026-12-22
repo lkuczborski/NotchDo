@@ -47,7 +47,13 @@ struct QuickCaptureSessionTests {
         #expect(session.calendarIdentifier == inbox.calendarIdentifier)
         #expect(session.canSubmit)
         fake.calendarsStub = [shared]
-        await store.refreshAuthorization()
+        NotificationCenter.default.post(
+            name: .EKEventStoreChanged,
+            object: fake.notificationObject
+        )
+        for _ in 0..<20 where store.calendars.count != 1 {
+            await Task.yield()
+        }
         session.reconcileDestination()
         #expect(session.calendarIdentifier == nil)
         #expect(!session.canSubmit)

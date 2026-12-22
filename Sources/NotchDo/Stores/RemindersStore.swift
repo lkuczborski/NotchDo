@@ -26,9 +26,14 @@ final class RemindersStore: NSObject {
     private let calendarDayNotificationCenter: NotificationCenter
     private let completionUndoDuration: Duration
     private let completionUndoSleep: @MainActor (Duration) async -> Void
+    private let eventStoreChangeDebounce: Duration
+    private let eventStoreChangeSleep: @MainActor (Duration) async -> Void
+    private let overdueRefreshSleep: @MainActor (Duration) async -> Void
     private var reloadGeneration = 0
     private var completionUndoGeneration = 0
     private var completionUndoExpiryTask: Task<Void, Never>?
+    private var eventStoreChangeTask: Task<Void, Never>?
+    private var overdueRefreshTask: Task<Void, Never>?
 
     override init() {
         #if NOTCHDO_DEMO
@@ -45,6 +50,13 @@ final class RemindersStore: NSObject {
         completionUndoSleep = { duration in
             try? await Task.sleep(for: duration)
         }
+        eventStoreChangeDebounce = .milliseconds(150)
+        eventStoreChangeSleep = { duration in
+            try? await Task.sleep(for: duration)
+        }
+        overdueRefreshSleep = { duration in
+            try? await Task.sleep(for: duration)
+        }
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -59,6 +71,13 @@ final class RemindersStore: NSObject {
         completionUndoDuration: Duration = .seconds(5),
         completionUndoSleep: @escaping @MainActor (Duration) async -> Void = { duration in
             try? await Task.sleep(for: duration)
+        },
+        eventStoreChangeDebounce: Duration = .zero,
+        eventStoreChangeSleep: @escaping @MainActor (Duration) async -> Void = { duration in
+            try? await Task.sleep(for: duration)
+        },
+        overdueRefreshSleep: @escaping @MainActor (Duration) async -> Void = { duration in
+            try? await Task.sleep(for: duration)
         }
     ) {
         self.eventStore = eventStore
@@ -68,6 +87,9 @@ final class RemindersStore: NSObject {
         self.calendarDayNotificationCenter = calendarDayNotificationCenter
         self.completionUndoDuration = completionUndoDuration
         self.completionUndoSleep = completionUndoSleep
+        self.eventStoreChangeDebounce = eventStoreChangeDebounce
+        self.eventStoreChangeSleep = eventStoreChangeSleep
+        self.overdueRefreshSleep = overdueRefreshSleep
         super.init()
         observeEventStoreChanges()
         observeCalendarDayChanges()
@@ -154,7 +176,11 @@ final class RemindersStore: NSObject {
             ? selectedCalendar.map { [$0] } ?? []
             : calendars
         syncState = .syncing
-        let predicate = eventStore.predicateForReminders(in: requestedCalendars)
+        let predicate = eventStore.predicateForIncompleteReminders(
+            withDueDateStarting: nil,
+            ending: nil,
+            calendars: requestedCalendars
+        )
         let fetched: [EKReminder] = await withCheckedContinuation { continuation in
             _ = eventStore.fetchReminders(matching: predicate) { reminders in
                 continuation.resume(returning: reminders ?? [])
@@ -177,6 +203,8 @@ final class RemindersStore: NSObject {
             return !reminder.isCompleted
         }
         reminders = incompleteReminders
+        // Smart lists hide reminders that aren't due yet, so watch all of them.
+        scheduleOverdueRefresh(for: fetched)
         lastSyncedAt = now()
         syncState = .synced
     }
@@ -390,6 +418,7 @@ final class RemindersStore: NSObject {
             if selectedSmartScope != nil {
                 await reload()
             } else {
+                scheduleOverdueRefresh(for: reminders)
                 lastSyncedAt = now()
                 syncState = .synced
             }
@@ -429,6 +458,10 @@ final class RemindersStore: NSObject {
     private func resolveAuthorization(requestIfNeeded: Bool) async {
         let status = eventStore.authorizationStatus()
 
+        if authorization == .fullAccess, status == .fullAccess || status == .authorized {
+            return
+        }
+
         switch status {
         case .fullAccess, .authorized:
             authorization = .fullAccess
@@ -464,6 +497,8 @@ final class RemindersStore: NSObject {
 
     private func clearEventKitContent() {
         reloadGeneration &+= 1
+        overdueRefreshTask?.cancel()
+        overdueRefreshTask = nil
         calendars = []
         reminders = []
         selectedSmartScope = nil
@@ -527,19 +562,54 @@ final class RemindersStore: NSObject {
 
     @objc
     private func eventStoreDidChange() {
-        Task {
-            guard authorization == .fullAccess else { return }
-            loadCalendars()
-            await reload()
+        eventStoreChangeTask?.cancel()
+        eventStoreChangeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.eventStoreChangeDebounce > .zero {
+                await self.eventStoreChangeSleep(self.eventStoreChangeDebounce)
+            }
+            guard !Task.isCancelled else { return }
+            guard self.authorization == .fullAccess else { return }
+            // Coalesce bursts, but always reconcile. A local-save echo cannot be
+            // distinguished from an external change that arrived in the same window.
+            self.loadCalendars()
+            await self.reload()
         }
     }
 
     @objc
     private func calendarDayDidChange() {
         Task { @MainActor in
-            guard authorization == .fullAccess else { return }
-            dateContextRevision &+= 1
-            await reload()
+            await refreshDateContext()
+        }
+    }
+
+    private func refreshDateContext() async {
+        guard authorization == .fullAccess else { return }
+        dateContextRevision &+= 1
+        await reload()
+    }
+
+    /// Refreshes once when the next timed reminder becomes overdue. EventKit
+    /// posts no change for that, and hovering no longer reloads.
+    private func scheduleOverdueRefresh(for candidates: [EKReminder]) {
+        overdueRefreshTask?.cancel()
+        overdueRefreshTask = nil
+
+        let current = now()
+        let membership = ReminderSmartScopeMembership(now: current, calendar: calendar)
+        guard let nextDueDate = candidates
+            .filter({ !$0.isCompleted })
+            .compactMap({ membership.upcomingDueTime(from: $0.dueDateComponents) })
+            .min() else { return }
+
+        // Reminders count as overdue only after their due time has passed.
+        let delay = Duration.seconds(nextDueDate.timeIntervalSince(current) + 1)
+        overdueRefreshTask = Task { @MainActor [weak self, overdueRefreshSleep] in
+            await overdueRefreshSleep(delay)
+            guard !Task.isCancelled, let self else { return }
+            overdueRefreshTask = nil
+            await refreshDateContext()
         }
     }
 

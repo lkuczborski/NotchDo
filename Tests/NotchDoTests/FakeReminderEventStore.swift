@@ -20,6 +20,9 @@ final class FakeReminderEventStore: ReminderEventStore {
     var accessRequestCount = 0
     var fetchCount = 0
     var predicateCalendarIdentifiers: [[String]] = []
+    var incompletePredicateCalendarIdentifiers: [[String]] = []
+    var incompletePredicateCount = 0
+    var allRemindersPredicateCount = 0
     var completesFetchImmediately = true
     var pendingFetchCompletions: [([EKReminder]?) -> Void] = []
 
@@ -50,7 +53,20 @@ final class FakeReminderEventStore: ReminderEventStore {
     }
 
     func predicateForReminders(in calendars: [EKCalendar]?) -> NSPredicate {
+        allRemindersPredicateCount += 1
         predicateCalendarIdentifiers.append(calendars?.map(\.calendarIdentifier) ?? [])
+        return NSPredicate(value: true)
+    }
+
+    func predicateForIncompleteReminders(
+        withDueDateStarting startDate: Date?,
+        ending endDate: Date?,
+        calendars: [EKCalendar]?
+    ) -> NSPredicate {
+        incompletePredicateCount += 1
+        let identifiers = calendars?.map(\.calendarIdentifier) ?? []
+        incompletePredicateCalendarIdentifiers.append(identifiers)
+        predicateCalendarIdentifiers.append(identifiers)
         return NSPredicate(value: true)
     }
 

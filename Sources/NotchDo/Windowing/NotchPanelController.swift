@@ -109,7 +109,8 @@ final class NotchPanelController: NSObject {
         ]
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
-            Task { @MainActor in
+            // AppKit delivers global mouse monitors on the main thread.
+            MainActor.assumeIsolated {
                 self?.updatePointerLocation()
             }
         }
@@ -122,19 +123,7 @@ final class NotchPanelController: NSObject {
             return event
         }
 
-        // Mouse monitors normally trigger expansion immediately. This low-cost
-        // fallback only samples the hardware cutout, where macOS can omit an
-        // event; it never drives or clocks the SwiftUI animation.
-        let timer = Timer(
-            timeInterval: 1.0 / 60.0,
-            target: self,
-            selector: #selector(pointerPollingTick),
-            userInfo: nil,
-            repeats: true
-        )
-        timer.tolerance = 1.0 / 120.0
-        RunLoop.main.add(timer, forMode: .common)
-        pointerPollingTimer = timer
+        updatePointerLocation()
     }
 
     private func updatePointerLocation() {
@@ -144,6 +133,46 @@ final class NotchPanelController: NSObject {
             ? panel.frame.insetBy(dx: -3, dy: -3)
             : layout.metrics.notchTriggerRect
         interaction.updatePointerInside(activeRect.contains(pointer))
+        updatePointerPolling(pointer: pointer)
+    }
+
+    private func updatePointerPolling(pointer: CGPoint) {
+        let screenFrame = anchorScreen?.frame ?? panel?.screen?.frame
+        guard let screenFrame else {
+            stopPointerPolling()
+            return
+        }
+        if NotchPointerPollingPolicy.shouldPoll(
+            pointer: pointer,
+            screenFrame: screenFrame,
+            isExpanded: interaction.isExpanded
+        ) {
+            startPointerPollingIfNeeded()
+        } else {
+            stopPointerPolling()
+        }
+    }
+
+    private func startPointerPollingIfNeeded() {
+        guard pointerPollingTimer == nil else { return }
+        // Mouse monitors normally trigger expansion immediately. This fallback
+        // only samples while the pointer is near the top edge or the panel is
+        // expanded, covering the hardware cutout where macOS can omit an event.
+        let timer = Timer(
+            timeInterval: NotchPointerPollingPolicy.interval,
+            target: self,
+            selector: #selector(pointerPollingTick),
+            userInfo: nil,
+            repeats: true
+        )
+        timer.tolerance = NotchPointerPollingPolicy.tolerance
+        RunLoop.main.add(timer, forMode: .common)
+        pointerPollingTimer = timer
+    }
+
+    private func stopPointerPolling() {
+        pointerPollingTimer?.invalidate()
+        pointerPollingTimer = nil
     }
 
     @objc
@@ -160,6 +189,7 @@ final class NotchPanelController: NSObject {
             panel.ignoresMouseEvents = true
             panel.resignKey()
         }
+        updatePointerPolling(pointer: NSEvent.mouseLocation)
     }
 
     private func refreshAuthorizationForPanelInteraction() {
@@ -203,8 +233,7 @@ final class NotchPanelController: NSObject {
 
     @objc
     private func applicationWillTerminate() {
-        pointerPollingTimer?.invalidate()
-        pointerPollingTimer = nil
+        stopPointerPolling()
         if let globalMouseMonitor {
             NSEvent.removeMonitor(globalMouseMonitor)
             self.globalMouseMonitor = nil
