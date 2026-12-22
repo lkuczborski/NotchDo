@@ -38,6 +38,8 @@ cloud service, analytics pipeline, or separate task database.
 - Clear permission, first-list, loading, empty, and read-only states, with
   operation-specific errors when a change cannot be saved
 - Automatic refresh after external Reminders changes and native Launch at Login
+- In-app updates: check from Settings, or let NotchDo check, download, and
+  install new versions for you
 
 ## Install
 
@@ -45,6 +47,9 @@ Download the universal ZIP from [Releases](https://github.com/lkuczborski/NotchD
 unzip it, and move **NotchDo.app** to **Applications**. Open NotchDo and allow
 full Reminders access when prompted. The app lives at the notch rather than
 in the Dock.
+
+From version 0.4, NotchDo can update itself. If you are using 0.3 or earlier,
+install 0.4 from Releases once; later versions arrive in the app.
 
 ## Everyday use
 
@@ -126,7 +131,8 @@ If permission was denied previously, open:
 
 Reminder content is read from and written to EventKit in place. NotchDo does
 not copy tasks into another persistence layer and does not transmit reminder
-data to a server.
+data to a server. Update checks download the version list from notchdo.app and
+new versions from GitHub; they include no reminder data or system profile.
 
 Existing `EKReminder` instances are updated instead of being reconstructed.
 This preserves fields that NotchDo does not currently expose for editing.

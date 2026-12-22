@@ -13,9 +13,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.0</string>
+    <string>0.4.0</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -26,6 +26,10 @@
     <string>NSApplication</string>
     <key>NSRemindersFullAccessUsageDescription</key>
     <string>NotchDo uses Apple Reminders to show, create, and update your tasks without keeping a separate database.</string>
+    <key>SUFeedURL</key>
+    <string>https://notchdo.app/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>tbAIVBlcppep6ERHfeaeINnx6JY8ViLxLYMDE/6nsC4=</string>
     <key>SUEnableInstallerLauncherService</key>
     <true/>
     <key>SUEnableDownloaderService</key>
