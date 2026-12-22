@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <item>
+            <title>NotchDo 0.4.0</title>
+            <sparkle:version>5</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0.0</sparkle:minimumSystemVersion>
+            <pubDate>Tue, 22 Dec 2026 08:19:43 +0000</pubDate>
+            <description sparkle:format="plain-text">NotchDo 0.4.0 - Updates, built in.
+
+Update from the app
+NotchDo can now check for, download, and install new versions. Check from Settings or the notch menu, or turn on automatic updates. If you use 0.3 or earlier, install 0.4 by hand once.
+
+More reliable editing
+- Titles keep the spaces you type when you pause mid-sentence.
+- Turning on a time picks the next hour instead of midnight.
+- Rescheduling a reminder moves its alert too.
+- Repeating reminders no longer offer an Undo that could remove the next occurrence.
+
+Lighter and more current
+- Overdue updates as soon as a reminder's due time passes.
+- NotchDo does less work in the background when the pointer is away from the notch.
+- The notch opens when you slide along the very top edge of the screen.
+
+Polish
+- The scroll bar flashes once instead of staying visible.
+- The quick add calendar fits its panel, with tidier list and due date controls.
+</description>
+            <enclosure length="4015606" url="https://github.com/lkuczborski/NotchDo/releases/download/v0.4.0/NotchDo-v0.4.0-macos-universal.zip" type="application/octet-stream" sparkle:edSignature="i0aO6dcp1gcfyWSy9uvRXx8R/b4vaHdKpP2QQkVZOEqttRujA/bqO7VWuJ7ExcjNWFPh88AbnLzadGKoY6S4Bg=="></enclosure>
+        </item>
+        <title>NotchDo Updates</title>
+        <link>https://notchdo.app/appcast.xml</link>
+        <description>NotchDo for macOS</description>
+    </channel>
+</rss>
